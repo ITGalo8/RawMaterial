@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Camera, CheckCircle2, Droplet, Loader2, RotateCcw, Send, Trash2 } from "lucide-react";
+import { Camera, CheckCircle2, Droplet, Image as ImageIcon, Loader2, RotateCcw, Send, Trash2 } from "lucide-react";
 import Api from "../../../../auth/Api";
 import CameraCapture, { canUseLiveCamera } from "../../../../components/camera/CameraCapture";
 import { apiErrorText } from "../../../../utils/warehouse";
@@ -8,6 +8,16 @@ import { useUser } from "../../../../Context/UserContext";
 // Backend endpoint that saves one oil entry (JSON body, see buildPayload)
 const SAVE_ENDPOINT = "/store-keeper/oil-track";
 const UPLOAD_ENDPOINT = "/common/uploadFile";
+
+// Dummy vendor list until the oil vendor API is ready
+const DUMMY_VENDORS = [
+  "Indian Oil Petrol Pump",
+  "Bharat Petroleum Fuel Station",
+  "HP Petrol Pump",
+  "Shell Fuel Point",
+  "Nayara Energy Outlet",
+  "Reliance Jio-bp Station",
+];
 
 const emptyForm = (issuedBy = "") => ({
   vehicleNumber: "",
@@ -23,7 +33,7 @@ const validate = (form, photo) => {
   const qty = parseFloat(form.quantity);
   if (!form.quantity || !Number.isFinite(qty) || qty <= 0) errors.quantity = "Enter a quantity greater than 0";
   if (!form.issuedBy.trim()) errors.issuedBy = "Enter who issued the oil";
-  if (!photo) errors.photo = "Take a proof photo";
+  if (!photo) errors.photo = "Take or choose a proof photo";
   return errors;
 };
 
@@ -35,28 +45,21 @@ const OilTrack = () => {
 
   const [form, setForm] = useState(() => emptyForm(defaultIssuer));
   const [errors, setErrors] = useState({});
-  const [vendors, setVendors] = useState([]);
+  // Vendor names are suggestions; any name can still be typed
+  const vendors = DUMMY_VENDORS;
   const [photo, setPhoto] = useState(null);
   const [photoPreview, setPhotoPreview] = useState(null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [saved, setSaved] = useState(false);
   const photoFallbackRef = useRef(null);
+  const galleryInputRef = useRef(null);
 
   // Fill "Issued by" with the logged-in user once it is known
   useEffect(() => {
     if (defaultIssuer) setForm((f) => (f.issuedBy ? f : { ...f, issuedBy: defaultIssuer }));
   }, [defaultIssuer]);
 
-  // Vendor names are suggestions; any name can still be typed
-  useEffect(() => {
-    Api.get("/purchase/vendors")
-      .then((res) => {
-        const names = (res?.data?.data || []).map((v) => v.displayName || v.name).filter(Boolean);
-        setVendors([...new Set(names)]);
-      })
-      .catch((err) => console.error("Error fetching vendors:", err));
-  }, []);
 
   useEffect(() => {
     if (!photo) {
@@ -77,7 +80,7 @@ const OilTrack = () => {
   const acceptPhoto = (file) => {
     if (!file) return;
     if (!file.type.startsWith("image/")) {
-      setErrors((e) => ({ ...e, photo: "Please take a photo" }));
+      setErrors((e) => ({ ...e, photo: "Please choose an image file" }));
       return;
     }
     setPhoto(file);
@@ -90,6 +93,8 @@ const OilTrack = () => {
     if (canUseLiveCamera()) setCameraOpen(true);
     else photoFallbackRef.current?.click();
   };
+
+  const openGallery = () => galleryInputRef.current?.click();
 
   const resetForm = () => {
     setForm(emptyForm(defaultIssuer));
@@ -231,19 +236,27 @@ const OilTrack = () => {
                 Proof photo <span className="text-red-500">*</span>
               </label>
               {!photo ? (
-                <button
-                  type="button"
-                  onClick={openCamera}
-                  className={`flex w-full flex-col items-center justify-center rounded-lg border-2 border-dashed px-4 py-6 text-center transition ${
-                    errors.photo
-                      ? "border-red-400 bg-red-50 hover:bg-red-100"
-                      : "border-ink-300 bg-ink-50 hover:border-brand-400 hover:bg-brand-50"
-                  }`}
-                >
-                  <Camera className={`mb-1 h-7 w-7 ${errors.photo ? "text-red-400" : "text-ink-400"}`} />
-                  <span className="text-sm font-medium text-brand-700">Tap to take photo</span>
-                  <span className="mt-0.5 text-xs text-ink-500">Opens the camera</span>
-                </button>
+                <div className="grid grid-cols-2 gap-3">
+                  {[
+                    { onClick: openCamera, Icon: Camera, title: "Take photo", hint: "Opens the camera" },
+                    { onClick: openGallery, Icon: ImageIcon, title: "Choose from gallery", hint: "Pick a saved photo" },
+                  ].map(({ onClick, Icon, title, hint }) => (
+                    <button
+                      key={title}
+                      type="button"
+                      onClick={onClick}
+                      className={`flex w-full flex-col items-center justify-center rounded-lg border-2 border-dashed px-3 py-6 text-center transition ${
+                        errors.photo
+                          ? "border-red-400 bg-red-50 hover:bg-red-100"
+                          : "border-ink-300 bg-ink-50 hover:border-brand-400 hover:bg-brand-50"
+                      }`}
+                    >
+                      <Icon className={`mb-1 h-7 w-7 ${errors.photo ? "text-red-400" : "text-ink-400"}`} />
+                      <span className="text-sm font-medium text-brand-700">{title}</span>
+                      <span className="mt-0.5 text-xs text-ink-500">{hint}</span>
+                    </button>
+                  ))}
+                </div>
               ) : (
                 <div className="flex flex-col gap-3 rounded-lg border border-green-300 bg-green-50 p-3 sm:flex-row sm:items-center">
                   {photoPreview && (
@@ -255,13 +268,16 @@ const OilTrack = () => {
                   )}
                   <div className="min-w-0 flex-1">
                     <p className="flex items-center gap-1.5 text-sm font-medium text-green-700">
-                      <CheckCircle2 className="h-4 w-4 shrink-0" /> Photo taken
+                      <CheckCircle2 className="h-4 w-4 shrink-0" /> Photo added
                     </p>
                     <p className="text-xs text-ink-500">{(photo.size / 1024).toFixed(1)} KB</p>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <button type="button" onClick={openCamera} className="btn-outline flex-1 px-3 py-2 text-sm sm:flex-none">
                       <RotateCcw className="h-4 w-4" /> Retake
+                    </button>
+                    <button type="button" onClick={openGallery} className="btn-outline flex-1 px-3 py-2 text-sm sm:flex-none">
+                      <ImageIcon className="h-4 w-4" /> Gallery
                     </button>
                     <button
                       type="button"
@@ -302,6 +318,17 @@ const OilTrack = () => {
           type="file"
           accept="image/*"
           capture="environment"
+          className="hidden"
+          onChange={(e) => {
+            acceptPhoto(e.target.files?.[0]);
+            e.target.value = "";
+          }}
+        />
+        {/* No capture attribute, so the phone offers its gallery / files */}
+        <input
+          ref={galleryInputRef}
+          type="file"
+          accept="image/*"
           className="hidden"
           onChange={(e) => {
             acceptPhoto(e.target.files?.[0]);
