@@ -62,6 +62,7 @@ const ContractorFormModal = ({ mode, contractorId, onClose, onSaved, onAuthExpir
       } catch (err) {
         if (cancelled) return;
         if (isTokenExpired(err)) return onAuthExpired();
+        alert(err.message);
         setFormError(err.message);
       } finally {
         if (!cancelled) setLoading(false);
@@ -82,7 +83,10 @@ const ContractorFormModal = ({ mode, contractorId, onClose, onSaved, onAuthExpir
     setFormError("");
     const v = validate(form);
     setErrors(v);
-    if (Object.keys(v).length) return;
+    if (Object.keys(v).length) {
+      alert(Object.values(v).find(Boolean));
+      return;
+    }
 
     setSaving(true);
     try {
@@ -108,8 +112,10 @@ const ContractorFormModal = ({ mode, contractorId, onClose, onSaved, onAuthExpir
     } catch (err) {
       if (isTokenExpired(err)) return onAuthExpired();
       if (err.status === 409) {
+        alert(err.message);
         setErrors({ [fieldFromConflict(err.message)]: err.message });
       } else {
+        alert(err.message);
         setFormError(err.message);
       }
     } finally {
@@ -245,6 +251,7 @@ const Contractors = () => {
       .catch((err) => {
         if (cancelled) return;
         if (isTokenExpired(err)) return handleAuthExpired();
+        alert(err.message);
         setError(err.message);
         setRows([]);
       })
@@ -293,6 +300,7 @@ const Contractors = () => {
       else setReloadKey((k) => k + 1);
     } catch (err) {
       if (isTokenExpired(err)) return handleAuthExpired();
+      alert(err.message);
       setDeleteError(err.message);
     } finally {
       setDeleting(false);
@@ -411,7 +419,7 @@ const Contractors = () => {
                           {canManage && (
                             <button
                               type="button"
-                              className="icon-btn"
+                              className="icon-btn !text-red-600 hover:!bg-red-50 hover:!text-red-700"
                               title="Edit"
                               onClick={() => setFormState({ mode: "edit", id: c.id })}
                             >

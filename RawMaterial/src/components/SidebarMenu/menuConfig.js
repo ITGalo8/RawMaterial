@@ -32,7 +32,6 @@ import {
   MdGroups,
   MdEngineering,
   MdConstruction,
-  MdPrecisionManufacturing,
   MdRuleFolder,
 } from "react-icons/md";
 
@@ -86,7 +85,6 @@ export const flatMenuItems = [
   { path: "pre-po", label: "Pre Po", icon: MdNoteAdd, roles: ["PrePurchase", "Production"] },
   { path: "contractors", label: "Contractors", icon: MdEngineering, roles: ["Admin", "Purchase", "Store", "Production"] },
   { path: "equipment", label: "Equipment", icon: MdConstruction, roles: ["Admin", "Purchase", "Store", "Production"] },
-  { path: "issue-to-equipment", label: "Issue to Equipment", icon: MdPrecisionManufacturing, roles: ["Store"] },
   { path: "issue-requests", label: "Equipment Issue Requests", icon: MdRuleFolder, roles: ["Store", "Purchase", "Admin"] },
 ];
 

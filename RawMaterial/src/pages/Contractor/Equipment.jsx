@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { MdAdd, MdClose, MdDelete, MdEdit, MdSearch } from "react-icons/md";
+import { MdAdd, MdClose, MdConstruction, MdDelete, MdEdit, MdSearch } from "react-icons/md";
 import { useUser } from "../../Context/UserContext";
 import { useDebounce } from "../../hooks/UseDebounce";
 import SearchableSelect from "../../components/dropdown/SearchableSelect";
@@ -39,22 +39,22 @@ const REQUIRED_TEXT = ["name", "equipment_number"];
 const OPTIONAL_TEXT = ["usage_location", "used_by", "local_in_charge", "hq_in_charge"];
 const CONTACT_FIELDS = ["local_in_charge_contact", "hq_in_charge_contact"];
 
+const digits = (v) => String(v ?? "").replace(/\D/g, "");
+
 const formatRate = (n) =>
-  n == null || Number.isNaN(Number(n))
+  n == null || n === "" || Number.isNaN(Number(n))
     ? "—"
     : `₹${Number(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
-const digits = (v) => String(v ?? "").replace(/\D/g, "");
 
 const validate = (form) => {
   const e = {};
   if (!form.contractor_id) e.contractor_id = "Please select a contractor.";
   if (!form.name.trim()) e.name = "Equipment name is required.";
   if (!form.equipment_number.trim()) e.equipment_number = "Equipment number is required.";
-  const rate = String(form.rate).trim();
-  if (rate === "") e.rate = "Rate is required.";
-  else if (Number.isNaN(Number(rate))) e.rate = "Rate must be a number.";
-  else if (Number(rate) < 0) e.rate = "Rate cannot be negative.";
+  // Rate is optional; checked only when filled in
+  const rate = String(form.rate ?? "").trim();
+  if (rate !== "" && Number.isNaN(Number(rate))) e.rate = "Rate must be a number.";
+  else if (rate !== "" && Number(rate) < 0) e.rate = "Rate cannot be negative.";
   CONTACT_FIELDS.forEach((k) => {
     const d = digits(form[k]);
     if (d && !CONTACT_RE.test(d)) e[k] = "Must be 10 digits without spaces.";
@@ -68,7 +68,7 @@ const normalise = (form) => {
     contractor_id: form.contractor_id,
     name: form.name.trim(),
     equipment_number: form.equipment_number.trim(),
-    rate: Number(String(form.rate).trim()),
+    rate: String(form.rate ?? "").trim() === "" ? "" : Number(String(form.rate).trim()),
   };
   OPTIONAL_TEXT.forEach((k) => (out[k] = String(form[k] ?? "").trim()));
   CONTACT_FIELDS.forEach((k) => (out[k] = digits(form[k])));
@@ -89,6 +89,20 @@ const Field = ({ id, label, required, error, help, children }) => (
     {children}
     {error ? <p className="error-text">{error}</p> : help ? <p className="help-text">{help}</p> : null}
   </div>
+);
+
+// One numbered block of the form
+const FormSection = ({ step, title, subtitle, children }) => (
+  <section className="border-b border-ink-200 px-4 py-5 last:border-b-0 sm:px-6">
+    <div className="mb-4 flex items-start gap-3">
+      <span className="step-badge">{step}</span>
+      <div>
+        <h3 className="text-sm font-semibold text-ink-950">{title}</h3>
+        {subtitle && <p className="text-xs text-ink-500">{subtitle}</p>}
+      </div>
+    </div>
+    {children}
+  </section>
 );
 
 const EquipmentFormModal = ({
@@ -121,6 +135,7 @@ const EquipmentFormModal = ({
       } catch (err) {
         if (cancelled) return;
         if (isTokenExpired(err)) return onAuthExpired();
+        alert(err.message);
         setFormError(err.message);
       } finally {
         if (!cancelled) setLoading(false);
@@ -148,7 +163,10 @@ const EquipmentFormModal = ({
     setFormError("");
     const v = validate(form);
     setErrors(v);
-    if (Object.keys(v).length) return;
+    if (Object.keys(v).length) {
+      alert(Object.values(v).find(Boolean));
+      return;
+    }
 
     const next = normalise(form);
     setSaving(true);
@@ -158,7 +176,8 @@ const EquipmentFormModal = ({
         // Only changed fields; "" clears an optional field
         const changes = {};
         Object.keys(next).forEach((k) => {
-          if (next[k] !== original?.[k]) changes[k] = next[k];
+          // A cleared rate is sent as null (it is a number, not text)
+          if (next[k] !== original?.[k]) changes[k] = k === "rate" && next[k] === "" ? null : next[k];
         });
         if (!Object.keys(changes).length) {
           onClose();
@@ -176,99 +195,178 @@ const EquipmentFormModal = ({
       onSaved(saved, isEdit ? "Equipment updated successfully" : "Equipment created successfully");
     } catch (err) {
       if (isTokenExpired(err)) return onAuthExpired();
+      alert(err.message);
       if (err.status === 409) setErrors({ equipment_number: err.message });
       else if (err.status === 404 && /contractor/i.test(err.message)) setErrors({ contractor_id: err.message });
-      else if (/rate/i.test(err.message) && err.status === 400) setErrors({ rate: err.message });
       else setFormError(err.message);
     } finally {
       setSaving(false);
     }
   };
 
+  // Lock page scroll behind the dialog
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, []);
+
+  const contactInput = (key) => (
+    <div className="relative">
+      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-ink-400">+91</span>
+      <input {...bind(key)} className={`${bind(key).className} pl-11 tabular-nums`} inputMode="numeric" maxLength={14} placeholder="10-digit number" />
+    </div>
+  );
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="card flex max-h-[92vh] w-full max-w-2xl flex-col">
-        <div className="card-header">
-          <h2 className="card-title">{isEdit ? "Edit Equipment" : "Add Equipment"}</h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
-            <MdClose size={20} />
+    <div className="fixed inset-0 z-50 flex items-stretch justify-center bg-ink-950/60 backdrop-blur-[2px] sm:items-center sm:p-4">
+      <form
+        onSubmit={handleSubmit}
+        noValidate
+        className="flex h-full w-full flex-col overflow-hidden bg-white shadow-2xl sm:h-auto sm:max-h-[92vh] sm:max-w-3xl sm:rounded-2xl"
+      >
+        {/* Header */}
+        <div className="flex items-center gap-3 bg-ink-950 px-4 py-4 text-white sm:px-6">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-400 text-ink-950">
+            <MdConstruction size={22} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-base font-bold sm:text-lg">{isEdit ? "Edit Equipment" : "Add Equipment"}</h2>
+            <p className="truncate text-xs text-ink-300">
+              {isEdit && form.name
+                ? `${form.name}${form.equipment_number ? ` · ${form.equipment_number}` : ""}`
+                : "Register a piece of equipment under a contractor."}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            aria-label="Close"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink-300 transition hover:bg-white/10 hover:text-white disabled:opacity-50"
+          >
+            <MdClose size={22} />
           </button>
         </div>
 
-        {loading ? (
-          <div className="card-body py-10">
-            <Spinner />
-          </div>
-        ) : (
-          <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-col">
-            <div className="card-body space-y-5 overflow-y-auto">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="sm:col-span-2">
-                  <Field id="eq-contractor" label="Contractor" required error={errors.contractor_id}>
-                    <SearchableSelect
-                      options={contractorOptions}
-                      value={form.contractor_id}
-                      onChange={(id) => setValue("contractor_id", id)}
-                      loading={contractorsLoading}
-                      disabled={saving}
-                      invalid={!!errors.contractor_id}
-                      placeholder="Select contractor"
-                      searchPlaceholder="Search contractors…"
-                    />
+        {/* Body */}
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {loading ? (
+            <div className="flex flex-col items-center justify-center gap-3 py-20 text-sm text-ink-500">
+              <Spinner className="h-10 w-10" />
+              Loading equipment…
+            </div>
+          ) : (
+            <>
+              {/* 1. Equipment */}
+              <FormSection step="1" title="Equipment" subtitle="Who owns it and how it is identified.">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="sm:col-span-2">
+                    <Field id="eq-contractor" label="Contractor" required error={errors.contractor_id}>
+                      <SearchableSelect
+                        options={contractorOptions}
+                        value={form.contractor_id}
+                        onChange={(id) => setValue("contractor_id", id)}
+                        loading={contractorsLoading}
+                        disabled={saving}
+                        invalid={!!errors.contractor_id}
+                        placeholder="Select contractor"
+                        searchPlaceholder="Search contractors…"
+                      />
+                    </Field>
+                  </div>
+                  <Field id="eq-name" label="Equipment name" required error={errors.name}>
+                    <input {...bind("name")} placeholder="e.g. JCB Excavator" autoFocus={!isEdit} />
+                  </Field>
+                  <Field
+                    id="eq-equipment_number"
+                    label="Equipment number"
+                    required
+                    error={errors.equipment_number}
+                    help="Registration or serial number. Unique per contractor."
+                  >
+                    <input {...bind("equipment_number")} placeholder="e.g. HR-55-AB-1234" />
                   </Field>
                 </div>
-                <Field id="eq-name" label="Equipment name" required error={errors.name}>
-                  <input {...bind("name")} placeholder="e.g. JCB Excavator" autoFocus />
-                </Field>
-                <Field
-                  id="eq-equipment_number"
-                  label="Equipment number"
-                  required
-                  error={errors.equipment_number}
-                  help="Registration or serial number. Unique per contractor."
-                >
-                  <input {...bind("equipment_number")} placeholder="e.g. HR-55-AB-1234" />
-                </Field>
-                <Field id="eq-rate" label="Rate (₹)" required error={errors.rate}>
-                  <input {...bind("rate")} inputMode="decimal" placeholder="e.g. 1850.75" />
-                </Field>
-                <Field id="eq-usage_location" label="Usage location" error={errors.usage_location}>
-                  <input {...bind("usage_location")} placeholder="Site or warehouse" />
-                </Field>
-                <Field id="eq-used_by" label="Used by" error={errors.used_by}>
-                  <input {...bind("used_by")} placeholder="Team using it" />
-                </Field>
-              </div>
+              </FormSection>
 
-              <div className="grid gap-4 border-t border-ink-200 pt-4 sm:grid-cols-2">
-                <Field id="eq-local_in_charge" label="Local in-charge" error={errors.local_in_charge}>
-                  <input {...bind("local_in_charge")} placeholder="Name" />
-                </Field>
-                <Field id="eq-local_in_charge_contact" label="Local in-charge contact" error={errors.local_in_charge_contact}>
-                  <input {...bind("local_in_charge_contact")} inputMode="numeric" maxLength={14} placeholder="10-digit number" />
-                </Field>
-                <Field id="eq-hq_in_charge" label="HQ in-charge" error={errors.hq_in_charge}>
-                  <input {...bind("hq_in_charge")} placeholder="Name" />
-                </Field>
-                <Field id="eq-hq_in_charge_contact" label="HQ in-charge contact" error={errors.hq_in_charge_contact}>
-                  <input {...bind("hq_in_charge_contact")} inputMode="numeric" maxLength={14} placeholder="10-digit number" />
-                </Field>
-              </div>
+              {/* 2. Deployment */}
+              <FormSection step="2" title="Deployment" subtitle="Where it works, who uses it and what it costs.">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <Field id="eq-rate" label="Rate" error={errors.rate} help="Optional.">
+                    <div className="relative">
+                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-ink-400">₹</span>
+                      <input {...bind("rate")} className={`${bind("rate").className} pl-7 tabular-nums`} inputMode="decimal" placeholder="0.00" />
+                    </div>
+                  </Field>
+                  <Field id="eq-usage_location" label="Usage location" error={errors.usage_location}>
+                    <input {...bind("usage_location")} placeholder="Site or warehouse" />
+                  </Field>
+                  <Field id="eq-used_by" label="Used by(Department)" error={errors.used_by}>
+                    <input {...bind("used_by")} placeholder="Team using it" />
+                  </Field>
+                </div>
+              </FormSection>
 
-              {formError && <ErrorBox>{formError}</ErrorBox>}
-            </div>
+              {/* 3. People in charge */}
+              <FormSection step="3" title="People in charge" subtitle="Contacts on site and at headquarters.">
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                  <div className="space-y-4 rounded-xl border border-ink-200 bg-ink-50/60 p-4">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-ink-500">On site</p>
+                    <Field id="eq-local_in_charge" label="Local in-charge" error={errors.local_in_charge}>
+                      <input {...bind("local_in_charge")} placeholder="Name" />
+                    </Field>
+                    <Field id="eq-local_in_charge_contact" label="Local in-charge contact" error={errors.local_in_charge_contact}>
+                      {contactInput("local_in_charge_contact")}
+                    </Field>
+                  </div>
+                  <div className="space-y-4 rounded-xl border border-ink-200 bg-ink-50/60 p-4">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-ink-500">Headquarters</p>
+                    <Field id="eq-hq_in_charge" label="HQ (Headquarter) in-charge" error={errors.hq_in_charge}>
+                      <input {...bind("hq_in_charge")} placeholder="Name" />
+                    </Field>
+                    <Field id="eq-hq_in_charge_contact" label="HQ (Headquarter) in-charge contact" error={errors.hq_in_charge_contact}>
+                      {contactInput("hq_in_charge_contact")}
+                    </Field>
+                  </div>
+                </div>
+              </FormSection>
 
-            <div className="card-footer sm:justify-end">
-              <button type="button" className="btn-outline" onClick={onClose} disabled={saving}>
-                Cancel
-              </button>
-              <button type="submit" className="btn-primary" disabled={saving}>
-                {saving ? "Saving..." : isEdit ? "Save Changes" : "Add Equipment"}
-              </button>
-            </div>
-          </form>
-        )}
-      </div>
+              {formError && (
+                <div className="px-4 pb-5 sm:px-6">
+                  <ErrorBox>{formError}</ErrorBox>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="flex flex-col-reverse gap-2 border-t border-ink-200 bg-ink-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <p className="hidden text-xs text-ink-500 sm:block">
+            <span className="font-semibold text-red-500">*</span> Required fields
+          </p>
+          <div className="grid grid-cols-2 gap-2 sm:flex">
+            <button type="button" className="btn-outline" onClick={onClose} disabled={saving}>
+              Cancel
+            </button>
+            <button type="submit" className="btn-primary" disabled={saving || loading}>
+              {saving ? (
+                <>
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-ink-950/30 border-t-ink-950" />
+                  Saving…
+                </>
+              ) : isEdit ? (
+                "Save Changes"
+              ) : (
+                "Add Equipment"
+              )}
+            </button>
+          </div>
+        </div>
+      </form>
     </div>
   );
 };
@@ -320,6 +418,7 @@ const Equipment = () => {
       .then((body) => setContractors(body.data || []))
       .catch((err) => {
         if (isTokenExpired(err)) handleAuthExpired();
+        else alert(err.message);
       })
       .finally(() => setContractorsLoading(false));
   }, [handleAuthExpired]);
@@ -350,6 +449,7 @@ const Equipment = () => {
       .catch((err) => {
         if (cancelled) return;
         if (isTokenExpired(err)) return handleAuthExpired();
+        alert(err.message);
         setError(err.message);
         setRows([]);
       })
@@ -405,6 +505,7 @@ const Equipment = () => {
       else setReloadKey((k) => k + 1);
     } catch (err) {
       if (isTokenExpired(err)) return handleAuthExpired();
+      alert(err.message);
       setDeleteError(err.message);
     } finally {
       setDeleting(false);
@@ -540,7 +641,7 @@ const Equipment = () => {
                           {canManage && (
                             <button
                               type="button"
-                              className="icon-btn"
+                              className="icon-btn !text-red-600 hover:!bg-red-50 hover:!text-red-700"
                               title={`Edit · last updated ${formatDateTime(eq.updated_at)}${eq.updatedByName ? ` by ${eq.updatedByName}` : ""}`}
                               onClick={() => setFormState({ mode: "edit", id: eq.id })}
                             >

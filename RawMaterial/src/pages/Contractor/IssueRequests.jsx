@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
 import { MdAdd, MdCheck, MdClose, MdExpandLess, MdExpandMore, MdPlayCircleOutline, MdRefresh } from "react-icons/md";
 import Api from "../../auth/Api";
 import { useUser } from "../../Context/UserContext";
@@ -22,6 +21,7 @@ import {
   toFileUrl,
 } from "./helpers";
 import { ErrorBox, PaginationFooter, Spinner } from "./shared";
+import NewIssueRequestModal from "./NewIssueRequestModal";
 
 const STATUS_TABS = [
   { value: "Pending", label: "Pending" },
@@ -71,7 +71,9 @@ const DecisionModal = ({ kind, request, busy, error, onCancel, onConfirm }) => {
 
   const submit = () => {
     if (isReject && !reason.trim()) {
-      setReasonError("Please give a reason. It is saved as the record of why this was refused.");
+      const msg = "Please give a reason. It is saved as the record of why this was refused.";
+      alert(msg);
+      setReasonError(msg);
       return;
     }
     onConfirm(reason.trim());
@@ -140,18 +142,12 @@ const DecisionModal = ({ kind, request, busy, error, onCancel, onConfirm }) => {
 
 const IssueRequests = () => {
   const { user, logout } = useUser();
-  const location = useLocation();
-  const navigate = useNavigate();
   const canDecide = ISSUE_DECIDE_ROLES.includes(user?.role);
   const canCreate = ISSUE_CREATE_ROLES.includes(user?.role);
   const handleAuthExpired = useCallback(() => logout(), [logout]);
 
-  // Message + new row id passed from the Issue form after a successful create
-  const [arrival] = useState(() => location.state || null);
-  useEffect(() => {
-    if (location.state) navigate(location.pathname, { replace: true, state: null });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const [showNewRequest, setShowNewRequest] = useState(false);
+  const [highlightId, setHighlightId] = useState(null); // row just created via the modal
 
   // Approvers land on the queue; storekeepers on all their requests
   const [status, setStatus] = useState(canDecide ? "Pending" : "");
@@ -165,9 +161,9 @@ const IssueRequests = () => {
   const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 20, totalPages: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState(arrival?.message || "");
+  const [notice, setNotice] = useState("");
   const [noticeTone, setNoticeTone] = useState("green");
-  const [expanded, setExpanded] = useState(() => new Set(arrival?.highlightId ? [arrival.highlightId] : []));
+  const [expanded, setExpanded] = useState(() => new Set());
 
   const [equipment, setEquipment] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
@@ -221,6 +217,7 @@ const IssueRequests = () => {
       .catch((err) => {
         if (cancelled) return;
         if (isTokenExpired(err)) return handleAuthExpired();
+        alert(err.message);
         setError(err.message);
         setRows([]);
       })
@@ -281,18 +278,35 @@ const IssueRequests = () => {
       if (isTokenExpired(err)) return handleAuthExpired();
       if (err.status === 409 && err.message.startsWith("Insufficient stock")) {
         // Still Pending and nothing moved — keep the row so it can be retried later
-        setDecisionError(`${err.message} The request stays pending; try again once stock is replenished.`);
+        const msg = `${err.message} The request stays pending; try again once stock is replenished.`;
+        alert(msg);
+        setDecisionError(msg);
       } else if (err.status === 409) {
         // Someone else decided it first
         setDecision(null);
+        alert(err.message);
         showNotice(err.message, "orange");
         setReloadKey((k) => k + 1);
       } else {
+        alert(err.message);
         setDecisionError(err.message);
       }
     } finally {
       setDeciding(false);
     }
+  };
+
+  const handleCreated = (record, message) => {
+    setShowNewRequest(false);
+    showNotice(message);
+    if (record?.id) {
+      setHighlightId(record.id);
+      setExpanded((s) => new Set(s).add(record.id));
+    }
+    // New requests are Pending and newest first: show them on page 1 of a list that includes them
+    if (status !== "" && status !== "Pending") setStatus("");
+    setPage(1);
+    setReloadKey((k) => k + 1);
   };
 
   const { total, totalPages } = pagination;
@@ -314,9 +328,9 @@ const IssueRequests = () => {
             <MdRefresh size={16} className={loading ? "animate-spin" : ""} /> Refresh
           </button>
           {canCreate && (
-            <Link to="/issue-to-equipment" className="btn-primary">
+            <button type="button" className="btn-primary" onClick={() => setShowNewRequest(true)}>
               <MdAdd size={18} /> New request
-            </Link>
+            </button>
           )}
         </div>
       </div>
@@ -410,7 +424,7 @@ const IssueRequests = () => {
                     const open = expanded.has(r.id);
                     const video = toFileUrl(r.proof_video);
                     const main = (
-                      <tr key={r.id} className={arrival?.highlightId === r.id ? "bg-brand-50" : ""}>
+                      <tr key={r.id} className={highlightId === r.id ? "bg-brand-50" : ""}>
                         <td>
                           <button type="button" className="icon-btn h-7 w-7" onClick={() => toggle(r.id)} aria-label={open ? "Collapse" : "Expand"}>
                             {open ? <MdExpandLess size={20} /> : <MdExpandMore size={20} />}
@@ -529,6 +543,10 @@ const IssueRequests = () => {
           onPageChange={setPage}
         />
       </div>
+
+      {showNewRequest && (
+        <NewIssueRequestModal onClose={() => setShowNewRequest(false)} onCreated={handleCreated} />
+      )}
 
       {decision && (
         <DecisionModal

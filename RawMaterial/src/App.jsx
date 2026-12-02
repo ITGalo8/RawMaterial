@@ -68,7 +68,6 @@ const RegisterEmployee = lazy(() => import("./pages/auth/RegisterEmployee"));
 const ExcelPurchaseOrderUpload = lazy(() => import("./pages/Purchase/ExcelPurchaseOrderUpload"));
 const Contractors = lazy(() => import("./pages/Contractor/Contractors"));
 const Equipment = lazy(() => import("./pages/Contractor/Equipment"));
-const IssueToEquipment = lazy(() => import("./pages/Contractor/IssueToEquipment"));
 const IssueRequests = lazy(() => import("./pages/Contractor/IssueRequests"));
 
 const ProtectedRoute = ({ children, allowedRoles = [] }) => {
@@ -412,9 +411,8 @@ const AppRoutes = () => {
         <Route
           path="issue-to-equipment"
           element={
-            <ProtectedRoute allowedRoles={["Store"]}>
-              <IssueToEquipment />
-            </ProtectedRoute>
+            // The form is now a "New request" pop-up on the requests page
+            <Navigate to="/issue-requests" replace />
           }
         />
 
