@@ -44,8 +44,6 @@ const SingleOut = lazy(() => import("./pages/LineWorker/StoreKeeper/SingleOut/Si
 const ReturnMaterial = lazy(() => import("./pages/LineWorker/StoreKeeper/ReturnMaterial/ReturnMaterial"));
 const PoStockReceiving = lazy(() => import("./pages/LineWorker/StoreKeeper/PoStockReceiving/PoStockReceiving"));
 const ReceivedItems = lazy(() => import("./pages/LineWorker/StoreKeeper/ReceivedItems/ReceivedItems"));
-const OilTrack = lazy(() => import("./pages/LineWorker/StoreKeeper/OilTrack/OilTrack"));
-const OilTrackHistory = lazy(() => import("./pages/LineWorker/StoreKeeper/OilTrack/OilTrackHistory"));
 const ReceivedPurchaseStock = lazy(() => import("./pages/LineWorker/StoreKeeper/PoStockReceiving/ReceivedPurchaseStock"));
 const AddContainer = lazy(() => import("./pages/LineWorker/StoreKeeper/AddContainer/AddContainer"));
 const ItemWiseContainer = lazy(() => import("./pages/LineWorker/StoreKeeper/ItemWiseContainer/ItemWiseContainer"));
@@ -68,6 +66,10 @@ const PrePo = lazy(() => import("./pages/Production/PrePo"));
 const PrePoRequestHistory = lazy(() => import("./pages/Production/PrePoRequestHistory"));
 const RegisterEmployee = lazy(() => import("./pages/auth/RegisterEmployee"));
 const ExcelPurchaseOrderUpload = lazy(() => import("./pages/Purchase/ExcelPurchaseOrderUpload"));
+const Contractors = lazy(() => import("./pages/Contractor/Contractors"));
+const Equipment = lazy(() => import("./pages/Contractor/Equipment"));
+const IssueToEquipment = lazy(() => import("./pages/Contractor/IssueToEquipment"));
+const IssueRequests = lazy(() => import("./pages/Contractor/IssueRequests"));
 
 const ProtectedRoute = ({ children, allowedRoles = [] }) => {
   const { user, loading } = useUser();
@@ -223,23 +225,6 @@ const AppRoutes = () => {
           }
         />
 
-        <Route
-          path="oil-track"
-          element={
-            <ProtectedRoute allowedRoles={["Store"]}>
-              <OilTrack />
-            </ProtectedRoute>
-          }
-        />
-
-        <Route
-          path="oil-track-history"
-          element={
-            <ProtectedRoute allowedRoles={["Store", "Production", "Purchase", "Admin"]}>
-              <OilTrackHistory />
-            </ProtectedRoute>
-          }
-        />
 
         <Route
           path="add-container"
@@ -402,6 +387,42 @@ const AppRoutes = () => {
           element={
             <ProtectedRoute allowedRoles={["Purchase"]}>
               <UpdateCompany />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="contractors"
+          element={
+            <ProtectedRoute allowedRoles={["Admin", "Purchase", "Store", "Production"]}>
+              <Contractors />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="equipment"
+          element={
+            <ProtectedRoute allowedRoles={["Admin", "Purchase", "Store", "Production"]}>
+              <Equipment />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="issue-to-equipment"
+          element={
+            <ProtectedRoute allowedRoles={["Store"]}>
+              <IssueToEquipment />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="issue-requests"
+          element={
+            <ProtectedRoute allowedRoles={["Store", "Purchase", "Admin"]}>
+              <IssueRequests />
             </ProtectedRoute>
           }
         />

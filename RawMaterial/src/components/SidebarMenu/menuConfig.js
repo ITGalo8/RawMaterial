@@ -30,8 +30,10 @@ import {
   MdCategory,
   MdBusiness,
   MdGroups,
-  MdAllInbox,
-  MdOilBarrel,
+  MdEngineering,
+  MdConstruction,
+  MdPrecisionManufacturing,
+  MdRuleFolder,
 } from "react-icons/md";
 
 // Static role arrays
@@ -65,10 +67,7 @@ export const flatMenuItems = [
   { path: "return-material", label: "Return Material to Store", icon: MdAssignmentReturn, roles: ["Store"] },
   { path: "po-stock-receiving", label: "PO Stock Receiving", icon: MdMoveToInbox, roles: ["Store"] },
   { path: "received-items", label: "Daily Received Item", icon: MdFactCheck, roles: ["Store"] },
-  { path: "add-container", label: "Add Container", icon: MdAllInbox, roles: ["Store"] },
   { path: "item-wise-container", label: "Item Wise Container", icon: MdInventory, roles: ["Store"] },
-  { path: "oil-track", label: "Oil Track", icon: MdOilBarrel, roles: ["Store"] },
-  { path: "oil-track-history", label: "Oil Track History", icon: MdHistory, roles: ["Store", "Production", "Purchase", "Admin"] },
   { path: "user-stock-data", label: "User Stock History", icon: MdManageHistory, roles: ["Store", "Production"] },
   { path: "register-employee", label: "Register Employee", icon: MdPersonAdd, roles: ["Admin", "Purchase"] },
   { path: "direct-item-issue-history", label: "Direct Item Issue History", icon: MdReceiptLong, roles: ["Store", "Production"] },
@@ -85,6 +84,10 @@ export const flatMenuItems = [
   { path: "vendor-all-details", label: "Vendor Order History", icon: MdStorefront, roles: ["Admin", "Production"] },
   { path: "po-order-details", label: "PO Received Details", icon: MdLocalShipping, roles: ["Purchase", "Production", "Admin"] },
   { path: "pre-po", label: "Pre Po", icon: MdNoteAdd, roles: ["PrePurchase", "Production"] },
+  { path: "contractors", label: "Contractors", icon: MdEngineering, roles: ["Admin", "Purchase", "Store", "Production"] },
+  { path: "equipment", label: "Equipment", icon: MdConstruction, roles: ["Admin", "Purchase", "Store", "Production"] },
+  { path: "issue-to-equipment", label: "Issue to Equipment", icon: MdPrecisionManufacturing, roles: ["Store"] },
+  { path: "issue-requests", label: "Equipment Issue Requests", icon: MdRuleFolder, roles: ["Store", "Purchase", "Admin"] },
 ];
 
 // -------- Nested menus (dropdowns) --------
