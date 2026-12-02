@@ -31,6 +31,7 @@ import {
   MdBusiness,
   MdGroups,
   MdAllInbox,
+  MdOilBarrel,
 } from "react-icons/md";
 
 // Static role arrays
@@ -66,6 +67,8 @@ export const flatMenuItems = [
   { path: "received-items", label: "Daily Received Item", icon: MdFactCheck, roles: ["Store"] },
   { path: "add-container", label: "Add Container", icon: MdAllInbox, roles: ["Store"] },
   { path: "item-wise-container", label: "Item Wise Container", icon: MdInventory, roles: ["Store"] },
+  { path: "oil-track", label: "Oil Track", icon: MdOilBarrel, roles: ["Store"] },
+  { path: "oil-track-history", label: "Oil Track History", icon: MdHistory, roles: ["Store", "Production", "Purchase", "Admin"] },
   { path: "user-stock-data", label: "User Stock History", icon: MdManageHistory, roles: ["Store", "Production"] },
   { path: "register-employee", label: "Register Employee", icon: MdPersonAdd, roles: ["Admin", "Purchase"] },
   { path: "direct-item-issue-history", label: "Direct Item Issue History", icon: MdReceiptLong, roles: ["Store", "Production"] },

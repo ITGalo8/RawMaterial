@@ -44,6 +44,8 @@ const SingleOut = lazy(() => import("./pages/LineWorker/StoreKeeper/SingleOut/Si
 const ReturnMaterial = lazy(() => import("./pages/LineWorker/StoreKeeper/ReturnMaterial/ReturnMaterial"));
 const PoStockReceiving = lazy(() => import("./pages/LineWorker/StoreKeeper/PoStockReceiving/PoStockReceiving"));
 const ReceivedItems = lazy(() => import("./pages/LineWorker/StoreKeeper/ReceivedItems/ReceivedItems"));
+const OilTrack = lazy(() => import("./pages/LineWorker/StoreKeeper/OilTrack/OilTrack"));
+const OilTrackHistory = lazy(() => import("./pages/LineWorker/StoreKeeper/OilTrack/OilTrackHistory"));
 const ReceivedPurchaseStock = lazy(() => import("./pages/LineWorker/StoreKeeper/PoStockReceiving/ReceivedPurchaseStock"));
 const AddContainer = lazy(() => import("./pages/LineWorker/StoreKeeper/AddContainer/AddContainer"));
 const ItemWiseContainer = lazy(() => import("./pages/LineWorker/StoreKeeper/ItemWiseContainer/ItemWiseContainer"));
@@ -217,6 +219,24 @@ const AppRoutes = () => {
           element={
             <ProtectedRoute allowedRoles={["Store"]}>
               <ReceivedItems />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="oil-track"
+          element={
+            <ProtectedRoute allowedRoles={["Store"]}>
+              <OilTrack />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="oil-track-history"
+          element={
+            <ProtectedRoute allowedRoles={["Store", "Production", "Purchase", "Admin"]}>
+              <OilTrackHistory />
             </ProtectedRoute>
           }
         />

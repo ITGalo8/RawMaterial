@@ -18,6 +18,7 @@ import {
   MdCancelPresentation,
   MdEmail,
   MdDriveFolderUpload,
+  MdLock,
 } from "react-icons/md";
 import { AiOutlineSync } from "react-icons/ai";
 import { FaCloudDownloadAlt } from "react-icons/fa";
@@ -3152,6 +3153,15 @@ const ShowPurchaseOrder = () => {
                               <label className="block text-sm font-medium text-ink-700 mb-2">
                                 Unit <span className="text-red-500">*</span>
                               </label>
+                              {item.id && String(item.unit ?? "").trim() !== "" ? (
+                                <div
+                                  className="flex w-full items-center justify-between gap-2 rounded-lg border border-ink-200 bg-ink-50 px-4 py-2.5"
+                                  title="Unit comes from the item master and can't be changed here"
+                                >
+                                  <span className="truncate font-semibold text-ink-900">{item.unit}</span>
+                                  <MdLock className="h-4 w-4 shrink-0 text-ink-400" />
+                                </div>
+                              ) : (
                               <select
                                 value={item.unit}
                                 onChange={(e) =>
@@ -3177,6 +3187,7 @@ const ShowPurchaseOrder = () => {
                                   ))
                                 )}
                               </select>
+                              )}
                               {unitsLoading && (
                                 <p className="mt-1 text-xs text-ink-900">
                                   Loading units from database...
