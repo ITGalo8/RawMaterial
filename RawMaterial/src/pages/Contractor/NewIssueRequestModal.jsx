@@ -282,7 +282,7 @@ const NewIssueRequestModal = ({ onClose, onCreated }) => {
             <MdPrecisionManufacturing size={22} />
           </span>
           <div className="min-w-0 flex-1">
-            <h2 className="truncate text-base font-bold sm:text-lg">New Issue Request</h2>
+            <h2 className="truncate text-base font-bold text-white sm:text-lg">New Issue Request</h2>
             <p className="truncate text-xs text-ink-300">
               Stock is deducted only after Purchase or Admin approves it.
             </p>
