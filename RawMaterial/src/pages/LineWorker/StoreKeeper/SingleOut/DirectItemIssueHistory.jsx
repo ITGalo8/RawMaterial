@@ -120,13 +120,8 @@ const ProofCell = ({ transaction, onPreview }) => {
             title="Play video"
             className={`${TILE} group border border-ink-800 bg-ink-950 ring-brand-400 transition hover:ring-2 focus-visible:outline-none focus-visible:ring-2`}
           >
-            <video
-              src={`${video}#t=0.1`}
-              muted
-              playsInline
-              preload="metadata"
-              className="pointer-events-none h-full w-full object-cover opacity-70"
-            />
+            <span className="absolute inset-0 bg-gradient-to-br from-ink-800 to-ink-950" />
+            <Video className="absolute h-5 w-5 text-ink-300" />
             <span className="absolute inset-0 flex items-center justify-center">
               <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand-400 text-ink-950 shadow transition group-hover:scale-110">
                 <Play className="ml-0.5 h-3 w-3 fill-current" />
@@ -146,10 +141,12 @@ const ProofPreviewModal = ({ preview, onClose }) => {
   const images = preview?.images || [];
   const [index, setIndex] = useState(0);
   const [failed, setFailed] = useState(false);
+  const [videoReady, setVideoReady] = useState(false);
 
   useEffect(() => {
     setIndex(preview?.index || 0);
     setFailed(false);
+    setVideoReady(false);
   }, [preview]);
   useEffect(() => setFailed(false), [index]);
 
@@ -229,7 +226,10 @@ const ProofPreviewModal = ({ preview, onClose }) => {
               controls
               autoPlay
               playsInline
+              preload="auto"
               className="max-h-[75dvh] w-full"
+              onLoadedData={() => setVideoReady(true)}
+              onCanPlay={() => setVideoReady(true)}
               onError={() => setFailed(true)}
             />
           ) : (
@@ -240,6 +240,13 @@ const ProofPreviewModal = ({ preview, onClose }) => {
               className="max-h-[75dvh] w-auto max-w-full object-contain"
               onError={() => setFailed(true)}
             />
+          )}
+
+          {isVideo && !failed && !videoReady && (
+            <div className="absolute inset-0 flex items-center justify-center bg-ink-950 text-sm text-ink-300">
+              <RefreshCw className="mr-2 h-5 w-5 animate-spin" />
+              Loading video...
+            </div>
           )}
 
           {hasMany && (
