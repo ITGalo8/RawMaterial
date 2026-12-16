@@ -151,10 +151,16 @@ const encodeOnce = async (file, { videoBps, audioBps, maxHeight, fps }, onProgre
  * Returns the original file if it is already <= maxBytes, otherwise a
  * re-encoded File that fits under maxBytes. Throws a user-readable Error
  * if the video is too long to fit or the browser cannot compress it.
+ *
+ * force: re-encode even a small file. Used for videos from the phone's own
+ * camera app, which are often HEVC (H.265): most Windows browsers show those
+ * as a black picture. Re-encoding on the phone, which can decode them, turns
+ * them into H.264 MP4 or WebM that every browser plays.
  */
-export const compressVideo = async (file, { maxBytes = MAX_VIDEO_BYTES, onProgress } = {}) => {
-  if (file.size <= maxBytes) return file;
+export const compressVideo = async (file, { maxBytes = MAX_VIDEO_BYTES, onProgress, force = false } = {}) => {
+  if (file.size <= maxBytes && !force) return file;
   if (!canCompressVideo()) {
+    if (file.size <= maxBytes) return file; // cannot convert, but it fits: keep the original
     throw new Error("This browser cannot compress videos. Please upload a video under 5 MB.");
   }
 

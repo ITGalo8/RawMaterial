@@ -91,7 +91,7 @@ const SingleOut = () => {
       setFile(captured);
       setErrors(prev => ({ ...prev, file: undefined }));
     } else {
-      processVideo(captured);
+      processVideo(captured, { reencode: true });
     }
   };
 
@@ -342,8 +342,9 @@ const SingleOut = () => {
     }
   };
 
-  // Recordings are already small; compress only if one still ends up over 5 MB
-  const processVideo = async (selected) => {
+  // Recordings are already small; compress only if one still ends up over 5 MB.
+  // reencode: always convert (phone camera-app files, often HEVC, which shows black on Windows).
+  const processVideo = async (selected, { reencode = false } = {}) => {
     if (!selected) return;
 
     if (!selected.type.startsWith("video/")) {
@@ -356,7 +357,7 @@ const SingleOut = () => {
     setVideoOriginalSize(selected.size);
     setErrors(prev => ({ ...prev, video: undefined }));
 
-    if (selected.size <= MAX_VIDEO_BYTES) {
+    if (selected.size <= MAX_VIDEO_BYTES && !reencode) {
       setVideoFile(selected);
       return;
     }
@@ -365,12 +366,17 @@ const SingleOut = () => {
     setVideoProgress(0);
     try {
       const compressed = await compressVideo(selected, {
+        force: reencode,
         onProgress: (p) => jobId === videoJobRef.current && setVideoProgress(p),
       });
       if (jobId !== videoJobRef.current) return; // cancelled / replaced
       setVideoFile(compressed);
     } catch (err) {
       if (jobId !== videoJobRef.current) return;
+      if (reencode && selected.size <= MAX_VIDEO_BYTES) {
+        setVideoFile(selected); // conversion failed but the original fits: use it
+        return;
+      }
       setErrors(prev => ({ ...prev, video: err.message || "Video compression failed" }));
     } finally {
       if (jobId === videoJobRef.current) setVideoCompressing(false);

@@ -120,13 +120,8 @@ const ProofCell = ({ transaction, onPreview }) => {
             title="Play video"
             className={`${TILE} group border border-ink-800 bg-ink-950 ring-brand-400 transition hover:ring-2 focus-visible:outline-none focus-visible:ring-2`}
           >
-            <video
-              src={`${video}#t=0.1`}
-              muted
-              playsInline
-              preload="metadata"
-              className="pointer-events-none h-full w-full object-cover opacity-70"
-            />
+            <span className="absolute inset-0 bg-gradient-to-br from-ink-800 to-ink-950" />
+            <Video className="absolute h-5 w-5 text-ink-300" />
             <span className="absolute inset-0 flex items-center justify-center">
               <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand-400 text-ink-950 shadow transition group-hover:scale-110">
                 <Play className="ml-0.5 h-3 w-3 fill-current" />
@@ -146,10 +141,15 @@ const ProofPreviewModal = ({ preview, onClose }) => {
   const images = preview?.images || [];
   const [index, setIndex] = useState(0);
   const [failed, setFailed] = useState(false);
+  const [videoReady, setVideoReady] = useState(false);
+  // The browser read the file but cannot draw its picture (usually HEVC / H.265 from a phone camera)
+  const [noPicture, setNoPicture] = useState(false);
 
   useEffect(() => {
     setIndex(preview?.index || 0);
     setFailed(false);
+    setVideoReady(false);
+    setNoPicture(false);
   }, [preview]);
   useEffect(() => setFailed(false), [index]);
 
@@ -217,7 +217,26 @@ const ProofPreviewModal = ({ preview, onClose }) => {
         </div>
 
         <div className="relative flex min-h-[40vh] flex-1 items-center justify-center bg-ink-950">
-          {failed ? (
+          {isVideo && (failed || noPicture) ? (
+            <div className="flex max-w-md flex-col items-center gap-2 px-6 py-16 text-center text-sm text-ink-300">
+              <Video className="h-8 w-8" />
+              <p className="font-semibold text-white">This browser cannot show this video</p>
+              <p>
+                It was probably recorded in HEVC (H.265) by a phone camera. Chrome and Edge on most Windows
+                PCs cannot play that format. Download it and open it in another player, or view it on a phone
+                or Mac.
+              </p>
+              <a
+                href={src}
+                download
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-brand-400 px-3 py-1.5 text-xs font-semibold text-ink-950 hover:bg-brand-300"
+              >
+                <ExternalLink className="h-4 w-4" /> Download video
+              </a>
+            </div>
+          ) : failed ? (
             <div className="flex flex-col items-center gap-2 py-16 text-sm text-ink-300">
               <ImageOff className="h-8 w-8" />
               Could not load this file.
@@ -229,7 +248,14 @@ const ProofPreviewModal = ({ preview, onClose }) => {
               controls
               autoPlay
               playsInline
+              preload="auto"
               className="max-h-[75dvh] w-full"
+              onLoadedData={(e) => {
+                setVideoReady(true);
+                // Data loaded but no picture size: the video track cannot be decoded here
+                if (e.currentTarget.videoWidth === 0) setNoPicture(true);
+              }}
+              onCanPlay={() => setVideoReady(true)}
               onError={() => setFailed(true)}
             />
           ) : (
@@ -240,6 +266,13 @@ const ProofPreviewModal = ({ preview, onClose }) => {
               className="max-h-[75dvh] w-auto max-w-full object-contain"
               onError={() => setFailed(true)}
             />
+          )}
+
+          {isVideo && !failed && !noPicture && !videoReady && (
+            <div className="absolute inset-0 flex items-center justify-center bg-ink-950 text-sm text-ink-300">
+              <RefreshCw className="mr-2 h-5 w-5 animate-spin" />
+              Loading video...
+            </div>
           )}
 
           {hasMany && (

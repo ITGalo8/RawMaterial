@@ -71,6 +71,12 @@ const Contractors = lazy(() => import("./pages/Contractor/Contractors"));
 const Equipment = lazy(() => import("./pages/Contractor/Equipment"));
 const IssueRequests = lazy(() => import("./pages/Contractor/IssueRequests"));
 const Departments = lazy(() => import("./pages/Department/Departments"));
+const MegaProjectCreate = lazy(() => import("./pages/MegaProject/MegaProjectCreate"));
+const ModuleList = lazy(() => import("./pages/MegaProject/ModuleList"));
+const MmsTableConfiguration = lazy(() => import("./pages/MegaProject/MmsTableConfiguration"));
+const MegaProjectStructure = lazy(() => import("./pages/MegaProject/MegaProjectStructure"));
+const ModuleMountingStructure = lazy(() => import("./pages/MegaProject/ModuleMountingStructure"));
+const MegaProjectHistory = lazy(() => import("./pages/MegaProject/MegaProjectHistory"));
 
 const ProtectedRoute = ({ children, allowedRoles = [] }) => {
   const { user, loading } = useUser();
@@ -275,7 +281,7 @@ const AppRoutes = () => {
         <Route
           path="direct-item-issue-history"
           element={
-            <ProtectedRoute allowedRoles={["Store", "Production"]}>
+            <ProtectedRoute allowedRoles={["Store", "Production", "Purchase"]}>
               <DirectItemIssueHistory />
             </ProtectedRoute>
           }
@@ -432,6 +438,60 @@ const AppRoutes = () => {
           element={
             <ProtectedRoute allowedRoles={["Admin", "Purchase", "Store", "Production"]}>
               <Departments />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="create-mega-project"
+          element={
+            <ProtectedRoute allowedRoles={["Purchase"]}>
+              <MegaProjectCreate />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="pv-module-list"
+          element={
+            <ProtectedRoute allowedRoles={["Purchase"]}>
+              <ModuleList />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="mms-table-configuration"
+          element={
+            <ProtectedRoute allowedRoles={["Purchase"]}>
+              <MmsTableConfiguration />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="mega-project-structure"
+          element={
+            <ProtectedRoute allowedRoles={["Purchase"]}>
+              <MegaProjectStructure />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="module-mounting-structure"
+          element={
+            <ProtectedRoute allowedRoles={["Purchase"]}>
+              <ModuleMountingStructure />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="mega-project-history"
+          element={
+            <ProtectedRoute allowedRoles={["Purchase"]}>
+              <MegaProjectHistory />
             </ProtectedRoute>
           }
         />
