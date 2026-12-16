@@ -24,15 +24,17 @@ export const fetchAllMegaProjects = async () => {
   return all
 }
 
-// GET /v2/mega-project/table-configuration/show -> [{ id, name }] for a dropdown (value = name)
-export const fetchTableConfigurations = async () => {
+// GET /v2/mega-project/table-configuration/show -> the configurations as the API returns them
+export const fetchTableConfigurationList = async () => {
   const response = await Api.get('/v2/mega-project/table-configuration/show')
   const list = Array.isArray(response.data) ? response.data : response.data?.data
   if (!Array.isArray(list)) throw new Error('Invalid table configuration response')
-  return list
-    .filter((c) => typeof c?.name === 'string' && c.name.trim())
-    .map((c) => ({ id: c.name, name: c.name }))
+  return list.filter((c) => typeof c?.name === 'string' && c.name.trim())
 }
+
+// Same list as [{ id, name }] for a dropdown (value = name)
+export const fetchTableConfigurations = async () =>
+  (await fetchTableConfigurationList()).map((c) => ({ id: c.name, name: c.name }))
 
 // GET /purchase/items -> { [itemId]: name }, to show names for item ids in BOM rows
 export const fetchItemNameMap = async () => {

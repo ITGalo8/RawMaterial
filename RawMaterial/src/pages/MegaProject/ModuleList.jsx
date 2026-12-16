@@ -1,5 +1,18 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { HiChip, HiLightningBolt, HiRefresh, HiChevronLeft, HiChevronRight } from 'react-icons/hi'
 import Api from '../../auth/Api'
+
+const LIST_LIMIT = 21 // 3 per row
+
+const formatDate = (value) => {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+}
+
+const categoryClass = (category) =>
+  String(category).toLowerCase() === 'bifacial' ? 'bg-blue-100 text-blue-800' : 'bg-brand-100 text-ink-900'
 
 const MODULE_NAME_OPTIONS = [
   'Mono-PERC',
@@ -60,6 +73,41 @@ const ModuleList = () => {
   const [wattSearch, setWattSearch] = useState('')
   const moduleNameRef = useRef(null)
   const wattRef = useRef(null)
+
+  // ---- Existing PV modules (GET /v2/mega-project/pv-module/show) ----
+  const [modules, setModules] = useState([])
+  const [page, setPage] = useState(1)
+  const [pagination, setPagination] = useState({ total: 0, totalPages: 1 })
+  const [listLoading, setListLoading] = useState(true)
+  const [listError, setListError] = useState('')
+
+  const loadModules = useCallback(async (targetPage) => {
+    setListLoading(true)
+    setListError('')
+    try {
+      const response = await Api.get('/v2/mega-project/pv-module/show', {
+        params: { page: targetPage, limit: LIST_LIMIT },
+      })
+      const list = response?.data?.data
+      if (!Array.isArray(list)) throw new Error('Invalid PV module response')
+      setModules(list)
+      const p = response.data.pagination || {}
+      setPagination({
+        total: Number(p.total) || list.length,
+        totalPages: Math.max(1, Number(p.totalPages) || 1),
+      })
+    } catch (requestError) {
+      setListError(
+        requestError.response?.data?.message || requestError.message || 'Failed to load PV modules'
+      )
+    } finally {
+      setListLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    loadModules(page)
+  }, [page, loadModules])
 
   useEffect(() => {
     const handleOutsideClick = (event) => {
@@ -127,6 +175,9 @@ const ModuleList = () => {
 
       setMessage(response.data?.message || 'PV module created successfully')
       setFormData({ name: '', category: '', watt: '' })
+      // Show the new module in the list
+      if (page === 1) loadModules(1)
+      else setPage(1)
     } catch (requestError) {
       setError(
         requestError.response?.data?.message ||
@@ -140,9 +191,9 @@ const ModuleList = () => {
   }
 
   return (
-    <div className="p-6 max-w-6xl mx-auto">
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="grid grid-cols-3 gap-4">
+    <div className="mx-auto max-w-6xl space-y-5 p-4 sm:p-6">
+      <form onSubmit={handleSubmit} className="card space-y-4 p-4 sm:p-5">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div ref={moduleNameRef} className="relative">
             <label htmlFor="module-name" className="block text-sm font-medium text-ink-700 mb-1">
               Module Name <span className="text-red-600">*</span>
@@ -297,6 +348,98 @@ const ModuleList = () => {
           {loading ? 'Creating...' : 'Create PV Module'}
         </button>
       </form>
+
+      {/* Existing PV modules */}
+      <section className="card overflow-hidden">
+        <div className="flex items-center justify-between gap-3 border-b border-ink-200 px-4 py-3">
+          <h2 className="flex items-center gap-2 text-sm font-semibold text-ink-950">
+            PV Modules
+            <span className="rounded-full bg-ink-100 px-2 text-xs tabular-nums text-ink-700">{pagination.total}</span>
+          </h2>
+          <button
+            type="button"
+            onClick={() => loadModules(page)}
+            disabled={listLoading}
+            aria-label="Refresh list"
+            title="Refresh"
+            className="btn-outline px-2.5 py-1.5"
+          >
+            <HiRefresh className={listLoading ? 'animate-spin' : ''} />
+          </button>
+        </div>
+
+        {listError ? (
+          <div className="p-8 text-center">
+            <p role="alert" className="text-sm font-medium text-red-600">{listError}</p>
+            <button type="button" onClick={() => loadModules(page)} className="btn-outline mt-3">Retry</button>
+          </div>
+        ) : listLoading && modules.length === 0 ? (
+          <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 md:grid-cols-3">
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <div key={i} className="h-20 animate-pulse rounded-lg bg-ink-100" />
+            ))}
+          </div>
+        ) : modules.length === 0 ? (
+          <p className="p-8 text-center text-sm text-ink-500">No PV modules yet. Create one above.</p>
+        ) : (
+          <ul
+            className={`grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 md:grid-cols-3 ${
+              listLoading ? 'opacity-60 transition-opacity' : ''
+            }`}
+          >
+            {modules.map((module) => (
+              <li key={module.id} className="flex gap-3 rounded-lg border border-ink-200 bg-white p-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-ink-950 text-brand-400">
+                  <HiChip className="h-5 w-5" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="break-words font-semibold text-ink-950">{module.name || '—'}</div>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    {module.category && (
+                      <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${categoryClass(module.category)}`}>
+                        {module.category}
+                      </span>
+                    )}
+                    {module.watt && (
+                      <span className="inline-flex items-center gap-0.5 rounded-full border border-ink-200 px-2 py-0.5 text-xs font-semibold text-ink-800">
+                        <HiLightningBolt className="h-3 w-3 text-brand-500" />
+                        {module.watt}
+                      </span>
+                    )}
+                  </div>
+                  {formatDate(module.created_at) && (
+                    <div className="mt-1.5 text-xs text-ink-500">Created {formatDate(module.created_at)}</div>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {!listError && pagination.totalPages > 1 && (
+          <div className="flex items-center justify-between gap-2 border-t border-ink-200 px-4 py-3">
+            <button
+              type="button"
+              onClick={() => setPage((current) => current - 1)}
+              disabled={page <= 1 || listLoading}
+              className="btn-outline px-2.5 py-1.5 text-xs"
+            >
+              <HiChevronLeft /> Prev
+            </button>
+            <span className="text-sm text-ink-600">
+              Page <b className="text-ink-900">{page}</b> of <b className="text-ink-900">{pagination.totalPages}</b>
+            </span>
+            <button
+              type="button"
+              onClick={() => setPage((current) => current + 1)}
+              disabled={page >= pagination.totalPages || listLoading}
+              className="btn-outline px-2.5 py-1.5 text-xs"
+            >
+              Next <HiChevronRight />
+            </button>
+          </div>
+        )}
+      </section>
     </div>
   )
 }
