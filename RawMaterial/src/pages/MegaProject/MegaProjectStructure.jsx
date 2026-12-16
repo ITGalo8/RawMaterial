@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import Api from '../../auth/Api'
 import MultiSelect from '../../components/dropdown/MultiSelect'
 import SearchableSelect from '../../components/dropdown/SearchableSelect'
-import { fetchAllMegaProjects } from './megaProjectApi'
+import { fetchAllMegaProjects, fetchTableConfigurations } from './megaProjectApi'
 
 // Per-item fields, in the order they are shown and sent
 const ITEM_FIELDS = [
@@ -44,6 +44,9 @@ const MegaProjectStructure = () => {
   const [megaProjects, setMegaProjects] = useState([])
   const [selectedMegaProjectId, setSelectedMegaProjectId] = useState('')
   const [tableConfigName, setTableConfigName] = useState('')
+  const [tableConfigs, setTableConfigs] = useState([])
+  const [loadingTableConfigs, setLoadingTableConfigs] = useState(true)
+  const [tableConfigError, setTableConfigError] = useState('')
   const [loading, setLoading] = useState(true)
   const [loadingMegaProjects, setLoadingMegaProjects] = useState(true)
   const [submitting, setSubmitting] = useState(false)
@@ -71,14 +74,14 @@ const MegaProjectStructure = () => {
     setError('')
     setMessage('')
 
-    if (!selectedMegaProjectId || selectedItemIds.length === 0) {
-      setError('Mega project and at least one item are required')
+    if (!selectedMegaProjectId || !tableConfigName || selectedItemIds.length === 0) {
+      setError('Mega project, table config name and at least one item are required')
       return
     }
 
     const payload = {
       mega_project_id: selectedMegaProjectId,
-      table_config_name: tableConfigName.trim(),
+      table_config_name: tableConfigName,
       items: selectedItemIds.map((itemId) => toPayloadItem(itemId, rows[itemId] || emptyRow())),
     }
 
@@ -146,6 +149,19 @@ const MegaProjectStructure = () => {
     fetchMegaProjects()
   }, [])
 
+  useEffect(() => {
+    fetchTableConfigurations()
+      .then(setTableConfigs)
+      .catch((requestError) =>
+        setTableConfigError(
+          requestError.response?.data?.message ||
+            requestError.message ||
+            'Failed to load table configurations'
+        )
+      )
+      .finally(() => setLoadingTableConfigs(false))
+  }, [])
+
   return (
     <div className="p-6 max-w-6xl mx-auto">
       <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -171,19 +187,24 @@ const MegaProjectStructure = () => {
         </div>
 
         <div>
-          <label htmlFor="table_config_name" className="block text-sm font-medium text-ink-700 mb-1">
+          <label className="block text-sm font-medium text-ink-700 mb-1">
             Table Config Name <span className="text-red-600">*</span>
           </label>
-          <input
-            id="table_config_name"
-            name="table_config_name"
-            type="text"
+          <SearchableSelect
+            options={tableConfigs}
             value={tableConfigName}
-            onChange={(event) => setTableConfigName(event.target.value)}
-            className="input w-full"
-            placeholder="e.g. 2PX28 BOM"
-            required
+            onChange={setTableConfigName}
+            loading={loadingTableConfigs}
+            disabled={loadingTableConfigs}
+            invalid={Boolean(tableConfigError)}
+            placeholder="Select table configuration"
+            searchPlaceholder="Search table configurations..."
           />
+          {tableConfigError && (
+            <p role="alert" className="mt-1 text-sm text-red-600">
+              {tableConfigError}
+            </p>
+          )}
         </div>
 
         <div className="md:col-span-2">

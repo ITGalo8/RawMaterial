@@ -12,8 +12,10 @@ import {
   HiLightningBolt,
   HiUserCircle,
   HiViewGrid,
+  HiEye,
 } from 'react-icons/hi'
-import { fetchMegaProjectsPage } from './megaProjectApi'
+import { fetchMegaProjectsPage, fetchItemNameMap } from './megaProjectApi'
+import ProjectItemsModal from './ProjectItemsModal'
 
 const PAGE_SIZES = [10, 25, 50]
 
@@ -83,6 +85,18 @@ const Field = ({ label, value }) => (
   </div>
 )
 
+// Opens the BOM items window; shows the item total
+const ViewItemsButton = ({ total, onClick }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    disabled={total === 0}
+    className="btn-outline mt-2 w-full justify-center px-2.5 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-50"
+  >
+    <HiEye /> {total === 0 ? 'No items' : `View ${total} item${total === 1 ? '' : 's'}`}
+  </button>
+)
+
 const SkeletonRows = () => (
   <div className="space-y-3 p-4">
     {[0, 1, 2].map((i) => (
@@ -104,6 +118,13 @@ const MegaProjectHistory = () => {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
+  const [itemsProject, setItemsProject] = useState(null) // project whose BOM items are open
+  const [itemNames, setItemNames] = useState({})
+
+  // Item names for the BOM item ids (loaded once; ids are shown if this fails)
+  useEffect(() => {
+    fetchItemNameMap().then(setItemNames).catch(() => {})
+  }, [])
 
   // Search 400 ms after the user stops typing
   useEffect(() => {
@@ -154,14 +175,14 @@ const MegaProjectHistory = () => {
     <div className="p-4 sm:p-6">
       <div className="mx-auto max-w-[1600px] space-y-5">
         {/* Header */}
-        <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h1 className="text-xl font-bold text-ink-950">Mega Project History</h1>
-            <p className="text-sm text-ink-500">All mega projects with their BOM item counts.</p>
+        <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+          <div className="min-w-0">
+            <h1 className="text-lg font-bold text-ink-950 sm:text-xl">Mega Project History</h1>
+            <p className="text-sm text-ink-500">All mega projects with their BOM items.</p>
           </div>
-          <div className="text-sm text-ink-600">
-            <b className="text-lg tabular-nums text-ink-950">{total}</b> project{total === 1 ? '' : 's'}
-          </div>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-ink-200 bg-white px-3 py-1 text-sm text-ink-600 shadow-sm">
+            <b className="tabular-nums text-ink-950">{total}</b> project{total === 1 ? '' : 's'}
+          </span>
         </div>
 
         {/* Filters */}
@@ -194,7 +215,7 @@ const MegaProjectHistory = () => {
               setSortOrder((current) => (current === 'desc' ? 'asc' : 'desc'))
               setPage(1)
             }}
-            className="btn-outline justify-center whitespace-nowrap"
+            className="btn-outline w-full justify-center whitespace-nowrap sm:w-auto"
             title="Sort by created date"
           >
             {sortOrder === 'desc' ? <HiSortDescending /> : <HiSortAscending />}
@@ -226,12 +247,12 @@ const MegaProjectHistory = () => {
                 <table className="table table-compact w-full table-fixed">
                   <colgroup>
                     <col className="w-10" />
-                    <col className="w-[22%]" />
-                    <col className="w-[14%]" />
-                    <col className="w-[22%]" />
-                    <col className="w-[12%]" />
-                    <col className="w-[18%]" />
-                    <col className="w-[12%]" />
+                    <col className="w-[23%]" />
+                    <col className="w-[15%]" />
+                    <col className="w-[21%]" />
+                    <col className="w-[11%]" />
+                    <col className="w-[17%]" />
+                    <col className="w-[11%]" />
                   </colgroup>
                   <thead>
                     <tr>
@@ -241,7 +262,7 @@ const MegaProjectHistory = () => {
                       <th>Site Location</th>
                       <th>Table Config</th>
                       <th>BOM Items</th>
-                      <th>Created / Updated</th>
+                      <th>Dates</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -282,19 +303,21 @@ const MegaProjectHistory = () => {
                           </td>
                           <td>
                             <ConfigChips configs={configList(project)} />
-                            <div className="mt-1.5 text-xs text-ink-500">
-                              Table Plate: <span className="text-ink-800">{show(project.table_plate)}</span>
-                            </div>
+                            {project.table_plate && (
+                              <div className="mt-1.5 text-xs text-ink-500">
+                                Table Plate: <span className="text-ink-800">{project.table_plate}</span>
+                              </div>
+                            )}
                           </td>
                           <td>
                             <CountStrip counts={counts} compact />
-                            <div className="mt-1 text-right text-[11px] text-ink-500">
-                              Total <b className="tabular-nums text-ink-900">{counts.total}</b>
-                            </div>
+                            <ViewItemsButton total={counts.total} onClick={() => setItemsProject(project)} />
                           </td>
-                          <td className="whitespace-nowrap text-xs text-ink-700">
-                            <div>{formatDate(project.created_at)}</div>
-                            <div className="mt-0.5 text-ink-400">Updated {formatDate(project.updated_at)}</div>
+                          <td className="text-xs">
+                            <div className="text-[10px] font-medium uppercase tracking-wide text-ink-400">Created</div>
+                            <div className="whitespace-nowrap text-ink-800">{formatDate(project.created_at)}</div>
+                            <div className="mt-1.5 text-[10px] font-medium uppercase tracking-wide text-ink-400">Updated</div>
+                            <div className="whitespace-nowrap text-ink-800">{formatDate(project.updated_at)}</div>
                           </td>
                         </tr>
                       )
@@ -304,7 +327,7 @@ const MegaProjectHistory = () => {
               </div>
 
               {/* Mobile / tablet cards */}
-              <div className="grid gap-3 p-3 md:grid-cols-2 xl:hidden">
+              <div className="grid gap-3 p-3 sm:gap-4 sm:p-4 md:grid-cols-2 xl:hidden">
                 {projects.map((project) => {
                   const counts = itemCounts(project)
                   return (
@@ -317,21 +340,20 @@ const MegaProjectHistory = () => {
                             <span className="truncate">{show(project.client)}</span>
                           </div>
                         </div>
-                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-brand-100 px-2.5 py-1 text-xs font-bold text-ink-950">
+                        <span className="inline-flex max-w-[45%] shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-brand-100 px-2.5 py-1 text-xs font-bold text-ink-950">
                           <HiLightningBolt className="h-3.5 w-3.5" />
                           {show(project.capacity)}
                         </span>
                       </div>
 
-                      <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg bg-ink-50 p-3 sm:grid-cols-3">
+                      <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-lg bg-ink-50 p-3 sm:grid-cols-3 md:grid-cols-2">
                         <Field label="Plant AC" value={show(project.plant_capacity_ac)} />
                         <Field label="Plant DC" value={show(project.plant_capacity_dc)} />
                         <Field label="Tilt Angle" value={show(project.tilt_angle)} />
                         <Field label="Consultant" value={show(project.consultant)} />
                         <Field label="EPC" value={show(project.epc)} />
                         <Field label="PV Datasheet" value={show(project.pv_module_datasheet)} />
-                        <Field label="Table Plate" value={show(project.table_plate)} />
-                        <Field label="Updated" value={formatDate(project.updated_at)} />
+                        {project.table_plate && <Field label="Table Plate" value={project.table_plate} />}
                       </dl>
 
                       <div className="mt-3 flex gap-1.5 text-xs text-ink-700">
@@ -346,15 +368,14 @@ const MegaProjectHistory = () => {
 
                       <div className="mt-3">
                         <CountStrip counts={counts} />
+                        <ViewItemsButton total={counts.total} onClick={() => setItemsProject(project)} />
                       </div>
-
-                      <div className="mt-3 flex items-center justify-between border-t border-ink-100 pt-3 text-xs text-ink-500">
+                      <div className="h-3" />
+                      <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-ink-100 pt-3 text-xs text-ink-500">
                         <span className="inline-flex items-center gap-1">
-                          <HiCalendar className="h-3.5 w-3.5" /> {formatDate(project.created_at)}
+                          <HiCalendar className="h-3.5 w-3.5" /> Created {formatDate(project.created_at)}
                         </span>
-                        <span>
-                          Total items <b className="tabular-nums text-ink-900">{counts.total}</b>
-                        </span>
+                        <span>Updated {formatDate(project.updated_at)}</span>
                       </div>
                     </article>
                   )
@@ -413,6 +434,14 @@ const MegaProjectHistory = () => {
           )}
         </div>
       </div>
+
+      {itemsProject && (
+        <ProjectItemsModal
+          project={itemsProject}
+          itemNames={itemNames}
+          onClose={() => setItemsProject(null)}
+        />
+      )}
     </div>
   )
 }
