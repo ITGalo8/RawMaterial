@@ -8,7 +8,6 @@ import {
   HiSortAscending,
   HiLocationMarker,
   HiOfficeBuilding,
-  HiCalendar,
   HiLightningBolt,
   HiUserCircle,
   HiViewGrid,
@@ -18,13 +17,6 @@ import { fetchMegaProjectsPage, fetchItemNameMap } from './megaProjectApi'
 import ProjectItemsModal from './ProjectItemsModal'
 
 const PAGE_SIZES = [10, 25, 50]
-
-const formatDate = (value) => {
-  if (!value) return '—'
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return '—'
-  return date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
-}
 
 const show = (value) => (value === null || value === undefined || value === '' ? '—' : value)
 
@@ -247,12 +239,11 @@ const MegaProjectHistory = () => {
                 <table className="table table-compact w-full table-fixed">
                   <colgroup>
                     <col className="w-10" />
-                    <col className="w-[23%]" />
-                    <col className="w-[15%]" />
-                    <col className="w-[21%]" />
-                    <col className="w-[11%]" />
+                    <col className="w-[26%]" />
                     <col className="w-[17%]" />
-                    <col className="w-[11%]" />
+                    <col className="w-[24%]" />
+                    <col className="w-[13%]" />
+                    <col className="w-[18%]" />
                   </colgroup>
                   <thead>
                     <tr>
@@ -262,7 +253,6 @@ const MegaProjectHistory = () => {
                       <th>Site Location</th>
                       <th>Table Config</th>
                       <th>BOM Items</th>
-                      <th>Dates</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -312,12 +302,6 @@ const MegaProjectHistory = () => {
                           <td>
                             <CountStrip counts={counts} compact />
                             <ViewItemsButton total={counts.total} onClick={() => setItemsProject(project)} />
-                          </td>
-                          <td className="text-xs">
-                            <div className="text-[10px] font-medium uppercase tracking-wide text-ink-400">Created</div>
-                            <div className="whitespace-nowrap text-ink-800">{formatDate(project.created_at)}</div>
-                            <div className="mt-1.5 text-[10px] font-medium uppercase tracking-wide text-ink-400">Updated</div>
-                            <div className="whitespace-nowrap text-ink-800">{formatDate(project.updated_at)}</div>
                           </td>
                         </tr>
                       )
@@ -369,13 +353,6 @@ const MegaProjectHistory = () => {
                       <div className="mt-3">
                         <CountStrip counts={counts} />
                         <ViewItemsButton total={counts.total} onClick={() => setItemsProject(project)} />
-                      </div>
-                      <div className="h-3" />
-                      <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-ink-100 pt-3 text-xs text-ink-500">
-                        <span className="inline-flex items-center gap-1">
-                          <HiCalendar className="h-3.5 w-3.5" /> Created {formatDate(project.created_at)}
-                        </span>
-                        <span>Updated {formatDate(project.updated_at)}</span>
                       </div>
                     </article>
                   )
