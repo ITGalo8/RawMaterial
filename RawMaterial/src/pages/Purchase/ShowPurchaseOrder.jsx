@@ -1313,27 +1313,26 @@ const ShowPurchaseOrder = () => {
     });
   };
 
-  const formatForeignCurrency = (amount, currency) => {
-    if (!amount) return "0.00";
-    const formattedAmount = parseFloat(amount).toLocaleString("en-IN", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    });
-
-    if (currency === "USD") {
-      return `$${formattedAmount}`;
-    } else if (currency === "EUR") {
-      return `€${formattedAmount}`;
-    } else if (currency === "GBP") {
-      return `£${formattedAmount}`;
-    } else if (currency === "CNY") {
-      return `¥${formattedAmount}`;
-    } else if (currency === "AED") {
-      return `د.إ${formattedAmount}`;
-    } else {
-      return `${currency} ${formattedAmount}`;
+  // Currency-aware money format: INR uses Indian grouping (₹12,34,567.00),
+  // foreign currencies use international grouping ($1,234,567.00).
+  const formatMoney = (amount, currency = "INR") => {
+    const n = parseFloat(amount);
+    const value = Number.isFinite(n) ? n : 0;
+    const code = (currency || "INR").toUpperCase();
+    try {
+      return new Intl.NumberFormat(code === "INR" ? "en-IN" : "en-US", {
+        style: "currency",
+        currency: code,
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }).format(value);
+    } catch {
+      // Unknown currency code
+      return `${code} ${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     }
   };
+
+  const formatForeignCurrency = (amount, currency) => formatMoney(amount, currency);
 
   const getStatusColor = (status) => {
     const statusOption = statusOptions.find((s) => s.value === status);
@@ -1508,8 +1507,28 @@ const ShowPurchaseOrder = () => {
     if (po?.currency && po.currency !== "INR" && po.foreignGrandTotal != null) {
       return formatForeignCurrency(po.foreignGrandTotal, po.currency);
     }
-    if (po?.grandTotal != null) return `₹ ${formatCurrency(po.grandTotal)}`;
+    if (po?.grandTotal != null) return formatLakh(po.grandTotal);
     return "—";
+  };
+
+  // Short INR amount for the list: ₹12.35 L, ₹1.25 Cr; below 1 lakh the full amount
+  const formatLakh = (amount) => {
+    const n = parseFloat(amount);
+    const value = Number.isFinite(n) ? n : 0;
+    const abs = Math.abs(value);
+    const fmt = (v) => v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    if (abs >= 1e7) return `₹${fmt(value / 1e7)} Cr`;
+    if (abs >= 1e5) return `₹${fmt(value / 1e5)} L`;
+    return formatMoney(value, "INR");
+  };
+
+  // Exact amount, shown on hover over the short list amount
+  const poAmountFull = (po) => {
+    if (po?.currency && po.currency !== "INR" && po.foreignGrandTotal != null) {
+      return formatForeignCurrency(po.foreignGrandTotal, po.currency);
+    }
+    if (po?.grandTotal != null) return formatMoney(po.grandTotal, "INR");
+    return "";
   };
 
   // source_po_id is "available" only when it holds a real value (not null / "" / "null")
@@ -1547,7 +1566,8 @@ const ShowPurchaseOrder = () => {
   // Secondary actions shown in the "More" menu
   const menuActions = (po) =>
     [
-      { key: "edit", show: po?.status === "Draft", label: "Edit Order", icon: <HiPencilAlt />, onClick: () => handleUpdatePo(po) },
+      // A PO that has been transferred to other warehouses can no longer be edited
+      { key: "edit", show: po?.status === "Draft" && !po?.is_transfer, label: "Edit Order", icon: <HiPencilAlt />, onClick: () => handleUpdatePo(po) },
       { key: "email", show: canSendEmail(po), label: "Email to Vendor", icon: <MdEmail />, onClick: () => handleSendEmail(po.id, po?.poNumber), disabled: emailLoading },
       {
         key: "transfer",
@@ -1585,12 +1605,12 @@ const ShowPurchaseOrder = () => {
   };
 
   const RowButtons = ({ po, stretch = false }) => (
-    <div className={`flex flex-wrap items-center gap-1.5 ${stretch ? "" : "justify-end"}`}>
+    <div className={`flex flex-nowrap items-center gap-1.5 ${stretch ? "" : "justify-end"}`}>
       <button
         onClick={() => handleDownload(po.id, po?.poNumber)}
         disabled={downloadLoading}
         title="Download PDF"
-        className={`btn-outline px-2.5 py-1.5 text-xs ${stretch ? "flex-1" : ""}`}
+        className={`btn-outline px-2.5 py-1.5 text-xs whitespace-nowrap ${stretch ? "flex-1" : "shrink-0"}`}
       >
         <FaCloudDownloadAlt /> PDF
       </button>
@@ -1599,7 +1619,7 @@ const ShowPurchaseOrder = () => {
           onClick={() => handleSendApproval(po.id, po?.poNumber)}
           disabled={approvalLoading}
           title="Send for Approval"
-          className={`btn-primary px-2.5 py-1.5 text-xs whitespace-nowrap ${stretch ? "flex-1" : ""}`}
+          className={`btn-primary px-2.5 py-1.5 text-xs whitespace-nowrap ${stretch ? "flex-1" : "shrink-0"}`}
         >
           <FiSend /> Approval
         </button>
@@ -1609,7 +1629,7 @@ const ShowPurchaseOrder = () => {
           onClick={(e) => openActionMenu(e, po)}
           title="More actions"
           aria-haspopup="menu"
-          className={`btn-outline px-2.5 py-1.5 text-xs ${actionMenu?.po?.id === po.id ? "bg-ink-100" : ""}`}
+          className={`btn-outline shrink-0 whitespace-nowrap px-2.5 py-1.5 text-xs ${actionMenu?.po?.id === po.id ? "bg-ink-100" : ""}`}
         >
           <HiDotsHorizontal />
           <span className={stretch ? "" : "sr-only"}>More</span>
@@ -1750,12 +1770,12 @@ const ShowPurchaseOrder = () => {
                   <colgroup>
                     <col className="w-10" />
                     <col className="w-[15%]" />
-                    <col className="w-[17%]" />
-                    <col className="w-[17%]" />
+                    <col className="w-[15%]" />
+                    <col className="w-[16%]" />
                     <col className="w-[7%]" />
                     <col className="w-[11%]" />
                     <col className="w-[14%]" />
-                    <col className="w-[19%]" />
+                    <col className="w-[22%]" />
                   </colgroup>
                   <thead>
                     <tr>
@@ -1792,7 +1812,7 @@ const ShowPurchaseOrder = () => {
                             <HiChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
                           </button>
                         </td>
-                        <td className="text-right font-semibold tabular-nums break-words text-ink-950">{poAmount(po)}</td>
+                        <td className="text-right font-semibold tabular-nums break-words text-ink-950" title={poAmountFull(po)}>{poAmount(po)}</td>
                         <td>
                           <span className={`badge ${getStatusColor(po?.status)}`}>{getStatusLabel(po?.status)}</span>
                           <TransferInfo po={po} />
@@ -1839,7 +1859,7 @@ const ShowPurchaseOrder = () => {
                         {po?.items?.length ?? 0} item(s)
                         <HiChevronRight className="h-3.5 w-3.5" />
                       </button>
-                      <span className="font-bold tabular-nums text-ink-950">{poAmount(po)}</span>
+                      <span className="font-bold tabular-nums text-ink-950" title={poAmountFull(po)}>{poAmount(po)}</span>
                     </div>
 
                     <div className="mt-3">

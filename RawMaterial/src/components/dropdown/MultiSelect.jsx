@@ -6,7 +6,8 @@ const MultiSelect = ({
   setSelectedValues, 
   label, 
   placeholder = "Select options...",
-  loadingText = "Loading options..."
+  loadingText = "Loading options...",
+  showSelectedPills = true
 }) => {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -45,6 +46,7 @@ const MultiSelect = ({
         <div className="flex items-center space-x-2">
           {selectedValues.length > 0 && (
             <button 
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 clearSelection();
@@ -101,7 +103,7 @@ const MultiSelect = ({
       )}
 
       {/* Selected items pills (optional display below dropdown) */}
-      {selectedItems.length > 0 && (
+      {showSelectedPills && selectedItems.length > 0 && (
         <div className="flex flex-wrap gap-1 mt-2">
           {selectedItems.map(({ value, name }) => (
             <span

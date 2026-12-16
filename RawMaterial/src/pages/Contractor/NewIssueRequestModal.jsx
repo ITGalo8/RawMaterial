@@ -175,7 +175,8 @@ const NewIssueRequestModal = ({ onClose, onCreated }) => {
   const removeLine = (key) => setLines((ls) => (ls.length === 1 ? [newLine()] : ls.filter((l) => l.key !== key)));
 
   // ---- Handover video ----
-  const processVideo = async (selected) => {
+  // reencode: always convert (phone camera-app files, often HEVC, which shows black on Windows)
+  const processVideo = async (selected, { reencode = false } = {}) => {
     if (!selected) return;
     if (!selected.type.startsWith("video/")) {
       setErrors((e) => ({ ...e, video: "Please record a video" }));
@@ -184,7 +185,7 @@ const NewIssueRequestModal = ({ onClose, onCreated }) => {
     const jobId = ++videoJobRef.current;
     clearError("video");
     setVideoFile(null);
-    if (selected.size <= MAX_VIDEO_BYTES) {
+    if (selected.size <= MAX_VIDEO_BYTES && !reencode) {
       setVideoFile(selected);
       return;
     }
@@ -192,11 +193,14 @@ const NewIssueRequestModal = ({ onClose, onCreated }) => {
     setVideoProgress(0);
     try {
       const compressed = await compressVideo(selected, {
+        force: reencode,
         onProgress: (p) => jobId === videoJobRef.current && setVideoProgress(p),
       });
       if (jobId === videoJobRef.current) setVideoFile(compressed);
     } catch (err) {
-      if (jobId === videoJobRef.current) {
+      if (jobId === videoJobRef.current && reencode && selected.size <= MAX_VIDEO_BYTES) {
+        setVideoFile(selected); // conversion failed but the original fits: use it
+      } else if (jobId === videoJobRef.current) {
         const msg = err.message || "Video compression failed";
         alert(msg);
         setErrors((e) => ({ ...e, video: msg }));
@@ -539,7 +543,7 @@ const NewIssueRequestModal = ({ onClose, onCreated }) => {
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     e.target.value = "";
-                    processVideo(f);
+                    processVideo(f, { reencode: true });
                   }}
                 />
 

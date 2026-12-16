@@ -60,6 +60,8 @@ const SideMenubar = ({ collapsed = false, mobileOpen = false, onToggleCollapse, 
     flatMenuItems.filter((item) => hasRole(item.roles)),
     user.role
   ).map((item) => ({ ...item, label: getItemLabel(item, user.role) }));
+  const flatBeforeNested = visibleFlat.filter((item) => !item.afterMenu);
+  const flatAfterMenus = visibleFlat.filter((item) => item.afterMenu);
   const visibleNested = nestedMenus
     .filter((menu) => hasRole(menu.roles))
     .map((menu) => ({ ...menu, items: menu.items.filter(isSubItemVisible) }))
@@ -180,10 +182,10 @@ const SideMenubar = ({ collapsed = false, mobileOpen = false, onToggleCollapse, 
 
         {/* Menu */}
         <nav className={`flex-1 overflow-y-auto sidebar-scroll bg-white py-3 px-3`}>
-          {visibleFlat.length > 0 && (
+          {flatBeforeNested.length > 0 && (
             <>
               {!collapsed && <p className="px-3 mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-500">Menu</p>}
-              <ul className="space-y-0.5">{visibleFlat.map(renderFlatItem)}</ul>
+              <ul className="space-y-0.5">{flatBeforeNested.map(renderFlatItem)}</ul>
             </>
           )}
           {visibleNested.length > 0 && (
@@ -193,7 +195,16 @@ const SideMenubar = ({ collapsed = false, mobileOpen = false, onToggleCollapse, 
               ) : (
                 <div className="my-3 border-t border-ink-200" />
               )}
-              <ul className="space-y-0.5">{visibleNested.map(renderNestedMenu)}</ul>
+              <ul className="space-y-0.5">
+                {visibleNested.map((menu) => (
+                  <React.Fragment key={menu.key}>
+                    {renderNestedMenu(menu)}
+                    {flatAfterMenus
+                      .filter((item) => item.afterMenu === menu.key)
+                      .map(renderFlatItem)}
+                  </React.Fragment>
+                ))}
+              </ul>
             </>
           )}
         </nav>
