@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react'
-import { HiX, HiCube, HiCollection, HiPuzzle } from 'react-icons/hi'
+import React, { useMemo, useState } from 'react'
+import { HiCube, HiCollection, HiPuzzle } from 'react-icons/hi'
 
 const show = (value) => (value === null || value === undefined || value === '' ? '—' : value)
 
@@ -33,7 +33,6 @@ const STRUCTURE_COLUMNS = [
   ['total_quantity', 'Total Qty', { align: 'right', render: (r) => num(r.total_quantity) }],
   ['total_weight_of_table', 'Wt of Table', { align: 'right' }],
   ['table_config_name', 'Table Config'],
-  ['created_at', 'Created', { render: (r) => formatDate(r.created_at), nowrap: true }],
 ]
 
 const MOUNTING_COLUMNS = [
@@ -44,13 +43,20 @@ const MOUNTING_COLUMNS = [
   ['no_of_set_table', 'Sets / Table', { align: 'right', render: (r) => num(r.no_of_set_table) }],
   ['quantity', 'Qty', { align: 'right', render: (r) => num(r.quantity) }],
   ['table_config_name', 'Table Config'],
-  ['created_at', 'Created', { render: (r) => formatDate(r.created_at), nowrap: true }],
+]
+
+const COMMON_COLUMNS = [
+  ['item', 'Item', { render: (r, ctx) => ctx.itemName(r.item_id || r.item_Id), wide: true }],
+  ['specification', 'Specification', { wide: true }],
+  ['unit', 'Unit'],
+  ['quantity', 'Qty', { align: 'right', render: (r) => num(r.quantity) }],
+  ['remark', 'Remark', { wide: true }],
 ]
 
 const ID_KEYS = ['item_Id', 'item_id']
 const DATE_KEYS = new Set(['created_at', 'updated_at'])
 // Internal ids: not shown
-const HIDDEN_KEYS = new Set(['id', 'mega_project_id', 'created_by', 'updated_by'])
+const HIDDEN_KEYS = new Set(['id', 'mega_project_id', 'created_by', 'updated_by', 'created_at', 'updated_at'])
 
 const prettify = (key) => key.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
 
@@ -75,15 +81,6 @@ const withAllFields = (base, rows) => {
     })
   )
   return [...base, ...extra.map(genericColumn)]
-}
-
-// Common items have no fixed shape yet: item column (if any) plus every field
-const buildGenericColumns = (rows) => {
-  const hasItem = rows.some((r) => ID_KEYS.some((k) => r?.[k]))
-  const base = hasItem
-    ? [['item', 'Item', { render: (r, ctx) => ctx.itemName(r.item_Id || r.item_id), wide: true }]]
-    : []
-  return withAllFields(base, rows)
 }
 
 const TypeBadge = ({ value }) => {
@@ -174,30 +171,21 @@ const ItemsTable = ({ rows, columns, ctx, emptyText }) => {
   )
 }
 
-const ProjectItemsModal = ({ project, itemNames, onClose }) => {
+// A project's BOM items (Structure / Mounting / Common) as tabs with full tables,
+// shown on the page itself
+const ProjectItemsPanel = ({ project, itemNames }) => {
   const tabs = useMemo(() => {
     const list = (key) => (Array.isArray(project?.[key]) ? project[key] : [])
     const common = list('common_items')
     return [
       { key: 'structure', label: 'Structure', icon: HiCube, rows: list('structure_items'), columns: withAllFields(STRUCTURE_COLUMNS, list('structure_items')) },
       { key: 'mounting', label: 'Mounting', icon: HiPuzzle, rows: list('mounting_structure_items'), columns: withAllFields(MOUNTING_COLUMNS, list('mounting_structure_items')) },
-      { key: 'common', label: 'Common', icon: HiCollection, rows: common, columns: buildGenericColumns(common) },
+      { key: 'common', label: 'Common', icon: HiCollection, rows: common, columns: withAllFields(COMMON_COLUMNS, common) },
     ]
   }, [project])
 
   // Open on the first tab that has items
   const [active, setActive] = useState(() => (tabs.find((t) => t.rows.length) || tabs[0]).key)
-
-  useEffect(() => {
-    const onKey = (e) => e.key === 'Escape' && onClose()
-    const prevOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('keydown', onKey)
-      document.body.style.overflow = prevOverflow
-    }
-  }, [onClose])
 
   if (!project) return null
 
@@ -216,77 +204,45 @@ const ProjectItemsModal = ({ project, itemNames, onClose }) => {
   const tab = tabs.find((t) => t.key === active) || tabs[0]
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-ink-950/60 backdrop-blur-sm sm:items-center sm:p-6"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label={`${project.name} items`}
-    >
-      <div
-        className="flex max-h-[95dvh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-pop sm:max-w-7xl sm:rounded-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-ink-200 px-4 py-3 sm:px-5">
-          <div className="min-w-0">
-            <h3 className="break-words text-base font-bold text-ink-950">{project.name}</h3>
-            <p className="text-xs text-ink-500">
-              {show(project.client)} · BOM items
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-700 hover:bg-ink-100"
-          >
-            <HiX className="h-5 w-5" />
-          </button>
-        </div>
-
-        {/* Tabs */}
-        <div className="flex gap-1 overflow-x-auto border-b border-ink-200 px-3 sm:px-4" role="tablist">
-          {tabs.map((t) => {
-            const Icon = t.icon
-            const selected = t.key === tab.key
-            return (
-              <button
-                key={t.key}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                onClick={() => setActive(t.key)}
-                className={`-mb-px inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-semibold transition ${
-                  selected ? 'border-ink-950 text-ink-950' : 'border-transparent text-ink-500 hover:text-ink-800'
+    <div className="card overflow-hidden">
+      {/* Tabs */}
+      <div className="flex gap-1 overflow-x-auto border-b border-ink-200 px-3 sm:px-4" role="tablist">
+        {tabs.map((t) => {
+          const Icon = t.icon
+          const selected = t.key === tab.key
+          return (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => setActive(t.key)}
+              className={`-mb-px inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-semibold transition ${
+                selected ? 'border-ink-950 text-ink-950' : 'border-transparent text-ink-500 hover:text-ink-800'
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              {t.label}
+              <span
+                className={`rounded-full px-1.5 text-xs tabular-nums ${
+                  selected ? 'bg-ink-950 text-brand-400' : 'bg-ink-100 text-ink-600'
                 }`}
               >
-                <Icon className="h-4 w-4" />
-                {t.label}
-                <span
-                  className={`rounded-full px-1.5 text-xs tabular-nums ${
-                    selected ? 'bg-ink-950 text-brand-400' : 'bg-ink-100 text-ink-600'
-                  }`}
-                >
-                  {t.rows.length}
-                </span>
-              </button>
-            )
-          })}
-        </div>
-
-        {/* Content */}
-        <div className="flex-1 overflow-y-auto">
-          <ItemsTable
-            rows={tab.rows}
-            columns={tab.columns}
-            ctx={ctx}
-            emptyText={`No ${tab.label.toLowerCase()} items for this project.`}
-          />
-        </div>
+                {t.rows.length}
+              </span>
+            </button>
+          )
+        })}
       </div>
+
+      <ItemsTable
+        rows={tab.rows}
+        columns={tab.columns}
+        ctx={ctx}
+        emptyText={`No ${tab.label.toLowerCase()} items for this project.`}
+      />
     </div>
   )
 }
 
-export default ProjectItemsModal
+export default ProjectItemsPanel

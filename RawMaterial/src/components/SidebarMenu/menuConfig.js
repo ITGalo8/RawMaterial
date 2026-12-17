@@ -139,6 +139,7 @@ export const nestedMenus = [
       { path: "create-mega-project", label: "Create Mega Project" },
       { path: "mega-project-structure", label: "Mega Project Structure" },
       { path: "module-mounting-structure", label: "Module Mounting BOQ" },
+      { path: "common-item", label: "Common Item" },
       { path: "mega-project-history", label: "Mega Project History" },
     ],
   },

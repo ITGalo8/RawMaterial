@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import Api from '../../auth/Api'
+import { useDraftState } from './useDraftState'
+import ClearDraftButton from './ClearDraftButton'
 import MultiSelect from '../../components/dropdown/MultiSelect'
 import SearchableSelect from '../../components/dropdown/SearchableSelect'
 import { fetchAllMegaProjects, fetchTableConfigurations } from './megaProjectApi'
@@ -39,11 +41,15 @@ const toPayloadItem = (itemId, row) => {
 
 const MegaProjectStructure = () => {
   const [items, setItems] = useState([])
-  const [selectedItemIds, setSelectedItemIds] = useState([])
-  const [rows, setRows] = useState({}) // itemId -> field values
+  const [selectedItemIds, setSelectedItemIds] = useDraftState('mega-project-structure:items', [])
+  const [rows, setRows] = useDraftState('mega-project-structure:rows', {}) // itemId -> field values
   const [megaProjects, setMegaProjects] = useState([])
-  const [selectedMegaProjectId, setSelectedMegaProjectId] = useState('')
-  const [tableConfigName, setTableConfigName] = useState('')
+  const [selectedMegaProjectId, setSelectedMegaProjectId] = useDraftState('mega-project-structure:project', '')
+  const [tableConfigName, setTableConfigName] = useDraftState('mega-project-structure:table-config', '')
+  const [tableConfigQuantity, setTableConfigQuantity] = useDraftState(
+    'mega-project-structure:table-config-quantity',
+    ''
+  )
   const [tableConfigs, setTableConfigs] = useState([])
   const [loadingTableConfigs, setLoadingTableConfigs] = useState(true)
   const [tableConfigError, setTableConfigError] = useState('')
@@ -69,6 +75,22 @@ const MegaProjectStructure = () => {
     }))
   }
 
+  const hasDraft =
+    Boolean(selectedMegaProjectId) ||
+    Boolean(tableConfigName) ||
+    Boolean(tableConfigQuantity) ||
+    selectedItemIds.length > 0
+
+  const clearDraft = () => {
+    setSelectedMegaProjectId('')
+    setTableConfigName('')
+    setTableConfigQuantity('')
+    setSelectedItemIds([])
+    setRows({})
+    setError('')
+    setMessage('')
+  }
+
   const handleSubmit = async (event) => {
     event.preventDefault()
     setError('')
@@ -79,9 +101,15 @@ const MegaProjectStructure = () => {
       return
     }
 
+    if (!(Number(tableConfigQuantity) > 0)) {
+      setError(`Enter a quantity greater than 0 for ${tableConfigName}`)
+      return
+    }
+
     const payload = {
       mega_project_id: selectedMegaProjectId,
       table_config_name: tableConfigName,
+      table_config_quantity: Number(tableConfigQuantity),
       items: selectedItemIds.map((itemId) => toPayloadItem(itemId, rows[itemId] || emptyRow())),
     }
 
@@ -92,6 +120,7 @@ const MegaProjectStructure = () => {
       // Clear the form for the next entry
       setSelectedMegaProjectId('')
       setTableConfigName('')
+      setTableConfigQuantity('')
       setSelectedItemIds([])
       setRows({})
       window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -165,6 +194,11 @@ const MegaProjectStructure = () => {
   return (
     <div className="p-6 max-w-6xl mx-auto">
       <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        {hasDraft && (
+          <div className="flex justify-end md:col-span-2">
+            <ClearDraftButton hasDraft={hasDraft} onClear={clearDraft} disabled={submitting} />
+          </div>
+        )}
         <div>
           <label className="block text-sm font-medium text-ink-700 mb-1">
             Mega Project <span className="text-red-600">*</span>
@@ -206,6 +240,28 @@ const MegaProjectStructure = () => {
             </p>
           )}
         </div>
+
+        {tableConfigName && (
+          <div>
+            <label htmlFor="table_config_quantity" className="block text-sm font-medium text-ink-700 mb-1">
+              Table Config Quantity <span className="text-red-600">*</span>
+              <span className="ml-1 font-normal text-ink-500">({tableConfigName})</span>
+            </label>
+            <input
+              id="table_config_quantity"
+              type="number"
+              min="1"
+              step="1"
+              inputMode="numeric"
+              placeholder="Enter quantity"
+              value={tableConfigQuantity}
+              onChange={(event) => setTableConfigQuantity(event.target.value)}
+              className="input w-full"
+              required
+              disabled={submitting}
+            />
+          </div>
+        )}
 
         <div className="md:col-span-2">
           <MultiSelect
@@ -296,7 +352,7 @@ const MegaProjectStructure = () => {
           </p>
         )}
 
-        <div className="flex justify-end md:col-span-2">
+        <div className="flex flex-wrap items-center justify-end gap-3 md:col-span-2">
           <button
             type="submit"
             disabled={submitting || loading || loadingMegaProjects}
