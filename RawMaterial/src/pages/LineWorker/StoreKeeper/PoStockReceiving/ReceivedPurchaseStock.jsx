@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   AlertCircle,
   ChevronDown,
+  Check,
   FileText,
   Truck,
   Upload,
@@ -176,8 +177,8 @@ const ReceivedPurchaseStock = () => {
   const documentsRef = useRef(null);
   const [filteredItems, setFilteredItems] = useState([]);
   const [fetchVehicle, setFetchVehicle] = useState([]);
-  const [selectedVehicle, setSelectedVehicle] = useState("");
-  const [selectedVehicleNo, setSelectedVehicleNo] = useState("");
+  // Several vehicles can bring one delivery: [{ vehicleId, vehicleNo, partyName }]
+  const [selectedVehicles, setSelectedVehicles] = useState([]);
   const [userWarehouseId, setUserWarehouseId] = useState(null);
   const [containers, setContainers] = useState([]);
   const [containersLoading, setContainersLoading] = useState(true);
@@ -321,20 +322,25 @@ const ReceivedPurchaseStock = () => {
     );
   });
 
-  const handleVehicleSelect = (vehicleId, vehicleNo, partyName) => {
-    setSelectedVehicle(vehicleId);
-    setSelectedVehicleNo(vehicleNo);
-    setVehicleSearchTerm(`${vehicleNo} - ${partyName}`);
-    setIsVehicleDropdownOpen(false);
+  const isVehicleSelected = (vehicleId) =>
+    selectedVehicles.some((v) => v.vehicleId === vehicleId);
+
+  // Click toggles a vehicle; the list stays open so more can be picked
+  const handleVehicleToggle = (vehicleId, vehicleNo, partyName) => {
+    setSelectedVehicles((prev) =>
+      prev.some((v) => v.vehicleId === vehicleId)
+        ? prev.filter((v) => v.vehicleId !== vehicleId)
+        : [...prev, { vehicleId, vehicleNo, partyName }],
+    );
+    setVehicleSearchTerm("");
   };
+
+  const handleVehicleRemove = (vehicleId) =>
+    setSelectedVehicles((prev) => prev.filter((v) => v.vehicleId !== vehicleId));
 
   const handleVehicleSearchChange = (e) => {
     setVehicleSearchTerm(e.target.value);
     setIsVehicleDropdownOpen(true);
-    if (e.target.value === "") {
-      setSelectedVehicle("");
-      setSelectedVehicleNo("");
-    }
   };
 
   const clearDocError = (key) =>
@@ -483,8 +489,8 @@ const ReceivedPurchaseStock = () => {
       }
 
       // Validate vehicle selection for target warehouses
-      if (TARGET_WAREHOUSE_IDS.includes(userWarehouseId) && !selectedVehicle) {
-        alert("Please select a vehicle number");
+      if (TARGET_WAREHOUSE_IDS.includes(userWarehouseId) && selectedVehicles.length === 0) {
+        alert("Please select at least one vehicle number");
         setIsSubmitting(false);
         return;
       }
@@ -528,8 +534,9 @@ const ReceivedPurchaseStock = () => {
 
       // Only append vehicle data if warehouse matches
       if (TARGET_WAREHOUSE_IDS.includes(userWarehouseId)) {
-        formData.append("vehicleId", selectedVehicle);
-        formData.append("vehicleNumber", selectedVehicleNo);
+        // Multiple vehicles go as comma-joined values
+        formData.append("vehicleId", selectedVehicles.map((v) => v.vehicleId).join(","));
+        formData.append("vehicleNumber", selectedVehicles.map((v) => v.vehicleNo).join(", "));
         const vehicleWarehouseId = getVehicleWarehouseId(userWarehouseId);
         if (vehicleWarehouseId) {
           formData.append("vehicleWarehouseId", vehicleWarehouseId);
@@ -749,8 +756,29 @@ const ReceivedPurchaseStock = () => {
                 {shouldShowVehicleSelection && (
                   <div className="relative lg:max-w-md" ref={vehicleSearchRef}>
                     <label className="label">
-                      Vehicle number <span className="text-red-500">*</span>
+                      Vehicle number(s) <span className="text-red-500">*</span>
                     </label>
+                    {selectedVehicles.length > 0 && (
+                      <div className="mb-2 flex flex-wrap gap-1.5">
+                        {selectedVehicles.map((v) => (
+                          <span
+                            key={v.vehicleId}
+                            className="inline-flex items-center gap-1 rounded-full bg-brand-50 py-0.5 pl-2.5 pr-1 text-xs font-medium text-brand-700 ring-1 ring-inset ring-brand-600/20"
+                            title={v.partyName}
+                          >
+                            {v.vehicleNo}
+                            <button
+                              type="button"
+                              aria-label={`Remove vehicle ${v.vehicleNo}`}
+                              className="rounded-full p-0.5 hover:bg-brand-100"
+                              onClick={() => handleVehicleRemove(v.vehicleId)}
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
                     <div className="relative">
                       <Truck className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
                       <input
@@ -777,27 +805,40 @@ const ReceivedPurchaseStock = () => {
                     {isVehicleDropdownOpen && (
                       <div className="absolute z-50 mt-1 max-h-60 w-full overflow-y-auto rounded-lg border border-ink-200 bg-white py-1 shadow-pop animate-slideDown">
                         {filteredVehicles.length > 0 ? (
-                          filteredVehicles.map((vehicle) => (
-                            <button
-                              type="button"
-                              key={vehicle.vehicleId}
-                              className={`block w-full px-3 py-2 text-left hover:bg-brand-50 ${
-                                selectedVehicle === vehicle.vehicleId ? "bg-brand-50" : ""
-                              }`}
-                              onClick={() =>
-                                handleVehicleSelect(
-                                  vehicle.vehicleId,
-                                  vehicle.vehicleNo,
-                                  vehicle.partyName,
-                                )
-                              }
-                            >
-                              <div className="text-sm font-semibold text-ink-900">
-                                {vehicle.vehicleNo}
-                              </div>
-                              <div className="text-xs text-ink-500">{vehicle.partyName}</div>
-                            </button>
-                          ))
+                          filteredVehicles.map((vehicle) => {
+                            const checked = isVehicleSelected(vehicle.vehicleId);
+                            return (
+                              <button
+                                type="button"
+                                key={vehicle.vehicleId}
+                                aria-pressed={checked}
+                                className={`flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-brand-50 ${
+                                  checked ? "bg-brand-50" : ""
+                                }`}
+                                onClick={() =>
+                                  handleVehicleToggle(
+                                    vehicle.vehicleId,
+                                    vehicle.vehicleNo,
+                                    vehicle.partyName,
+                                  )
+                                }
+                              >
+                                <span
+                                  className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                                    checked ? "border-brand-600 bg-brand-600 text-white" : "border-ink-300 bg-white"
+                                  }`}
+                                >
+                                  {checked && <Check className="h-3 w-3" />}
+                                </span>
+                                <span className="min-w-0">
+                                  <span className="block text-sm font-semibold text-ink-900">
+                                    {vehicle.vehicleNo}
+                                  </span>
+                                  <span className="block text-xs text-ink-500">{vehicle.partyName}</span>
+                                </span>
+                              </button>
+                            );
+                          })
                         ) : (
                           <div className="px-3 py-3 text-sm text-ink-500">
                             {fetchVehicle.length === 0
@@ -809,8 +850,10 @@ const ReceivedPurchaseStock = () => {
                     )}
 
                     <p className="mt-1 text-xs text-ink-500">
-                      {selectedVehicle ? (
-                        <span className="font-medium text-green-700">✓ Vehicle selected</span>
+                      {selectedVehicles.length > 0 ? (
+                        <span className="font-medium text-green-700">
+                          ✓ {selectedVehicles.length} vehicle(s) selected
+                        </span>
                       ) : (
                         `${fetchVehicle.length} vehicle(s) available`
                       )}

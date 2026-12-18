@@ -73,6 +73,7 @@ const CreatePurchaseOrder = () => {
   const [vendorsList, setVendorsList] = useState([]);
   const [selectedVendor, setSelectedVendor] = useState("");
   const [selectedGstType, setSelectedGstType] = useState("");
+  const [poType, setPoType] = useState(""); // "DOMESTIC" | "IMPORT"
   const [paymentTerms, setPaymentTerms] = useState("");
   const [deliveryTerms, setDeliveryTerms] = useState("");
   const [warranty, setWarranty] = useState("");
@@ -326,6 +327,7 @@ const CreatePurchaseOrder = () => {
       setSelectedVendor(reorderData.vendorId || "");
       setSelectedPrePo(reorderData.prePoId || "");
       setSelectedGstType(reorderData.gstType || "");
+      setPoType(reorderData.type || reorderData.poType || "");
       setCurrency(reorderData.currency || "INR");
       setExchangeRate(reorderData.exchangeRate || "1.00");
       setPaymentTerms(reorderData.paymentTerms || "");
@@ -959,6 +961,7 @@ const CreatePurchaseOrder = () => {
       draft.selectedCompany ||
       draft.selectedVendor ||
       draft.selectedGstType ||
+      draft.poType ||
       draft.selectedWarehouse ||
       (draft.itemDetails && draft.itemDetails.some((i) => i.selectedItem));
 
@@ -967,6 +970,7 @@ const CreatePurchaseOrder = () => {
     if (draft.selectedCompany) setSelectedCompany(draft.selectedCompany);
     if (draft.selectedVendor) setSelectedVendor(draft.selectedVendor);
     if (draft.selectedGstType) setSelectedGstType(draft.selectedGstType);
+    if (draft.poType) setPoType(draft.poType);
     if (draft.currency) setCurrency(draft.currency);
     if (draft.exchangeRate) setExchangeRate(draft.exchangeRate);
     if (draft.gstRate) setGstRate(draft.gstRate);
@@ -993,6 +997,7 @@ const CreatePurchaseOrder = () => {
       selectedCompany,
       selectedVendor,
       selectedGstType,
+      poType,
       currency,
       exchangeRate,
       gstRate,
@@ -1013,6 +1018,7 @@ const CreatePurchaseOrder = () => {
     selectedCompany,
     selectedVendor,
     selectedGstType,
+    poType,
     currency,
     exchangeRate,
     gstRate,
@@ -1164,6 +1170,7 @@ const CreatePurchaseOrder = () => {
     if (data.companyId) setSelectedCompany(data.companyId);
     if (data.vendorId) setSelectedVendor(data.vendorId);
     if (data.gstType) setSelectedGstType(data.gstType);
+    if (data.type || data.poType) setPoType(data.type || data.poType);
     if (data.currency) setCurrency(data.currency);
     if (data.exchangeRate) setExchangeRate(data.exchangeRate);
     if (data.warehouseId) setSelectedWarehouse(data.warehouseId);
@@ -1311,6 +1318,18 @@ const CreatePurchaseOrder = () => {
       alert("Please select a GST type");
       return;
     }
+    if (!poType) {
+      alert("Please select a PO type (DOMESTIC or IMPORT)");
+      return;
+    }
+    if (!String(contactPerson ?? "").trim()) {
+      alert("Please enter the contact person");
+      return;
+    }
+    if (!String(cellNo ?? "").trim()) {
+      alert("Please enter the contact number");
+      return;
+    }
     if (
       currency !== "INR" &&
       (!exchangeRate || parseFloat(exchangeRate) <= 0)
@@ -1366,6 +1385,7 @@ const CreatePurchaseOrder = () => {
         companyId: selectedCompany,
         vendorId: selectedVendor,
         gstType: selectedGstType,
+        type: poType,
         currency: currency,
         exchangeRate: exchangeRate,
         paymentTerms,
@@ -1454,6 +1474,7 @@ const CreatePurchaseOrder = () => {
     setSelectedCompany("");
     setSelectedVendor("");
     setSelectedGstType("");
+    setPoType("");
     setGstRate("");
     setCurrency("INR");
     setExchangeRate("1.00");
@@ -1524,6 +1545,9 @@ const CreatePurchaseOrder = () => {
     !selectedCompany ||
     !selectedVendor ||
     !selectedGstType ||
+    !poType ||
+    !String(contactPerson ?? "").trim() ||
+    !String(cellNo ?? "").trim() ||
     (currency !== "INR" && (!exchangeRate || parseFloat(exchangeRate) <= 0));
 
   const submitLabel = fromPrePo
@@ -1629,6 +1653,14 @@ const CreatePurchaseOrder = () => {
                   </select>
                 </Field>
 
+                <Field label="PO Type" required>
+                  <select value={poType} onChange={(e) => setPoType(e.target.value)} className="input">
+                    <option value="">Select PO type</option>
+                    <option value="DOMESTIC">DOMESTIC</option>
+                    <option value="IMPORT">IMPORT</option>
+                  </select>
+                </Field>
+
                 <Field label="Currency" required>
                   <select value={currency} onChange={(e) => setCurrency(e.target.value)} className="input">
                     {currencyOptions.map((option) => (
@@ -1703,7 +1735,7 @@ const CreatePurchaseOrder = () => {
                   />
                 </Field>
 
-                <Field label="Contact Person">
+                <Field label="Contact Person" required>
                   <input
                     type="text"
                     value={contactPerson}
@@ -1713,7 +1745,7 @@ const CreatePurchaseOrder = () => {
                   />
                 </Field>
 
-                <Field label="Contact Number">
+                <Field label="Contact Number" required>
                   <input
                     type="text"
                     value={cellNo}
@@ -1964,7 +1996,7 @@ const CreatePurchaseOrder = () => {
                             type="text"
                             value={cleanNum(item.quantity)}
                             onChange={numericChange(item.id, "quantity")}
-                            className="input text-right tabular-nums"
+                            className="input text-left tabular-nums"
                             placeholder="0"
                             inputMode="decimal"
                           />
@@ -1974,7 +2006,7 @@ const CreatePurchaseOrder = () => {
                             type="text"
                             value={cleanNum(item.rate)}
                             onChange={numericChange(item.id, "rate")}
-                            className="input text-right tabular-nums"
+                            className="input text-left tabular-nums"
                             placeholder="0"
                             inputMode="decimal"
                           />
@@ -1984,7 +2016,7 @@ const CreatePurchaseOrder = () => {
                             type="text"
                             value={cleanNum(item.amount)}
                             onChange={numericChange(item.id, "amount")}
-                            className="input text-right font-semibold tabular-nums"
+                            className="input text-left font-semibold tabular-nums"
                             placeholder="0"
                             inputMode="decimal"
                           />
@@ -1997,7 +2029,7 @@ const CreatePurchaseOrder = () => {
                               type="text"
                               value={item.gstRate}
                               onChange={(e) => updateItemDetail(item.id, "gstRate", e.target.value)}
-                              className="input text-right tabular-nums"
+                              className="input text-left tabular-nums"
                               placeholder="0.00"
                             />
                           </Field>
@@ -2067,7 +2099,7 @@ const CreatePurchaseOrder = () => {
                           type="text"
                           value={charge.amount}
                           onChange={(e) => updateOtherCharge(charge.id, "amount", e.target.value)}
-                          className="input text-right tabular-nums"
+                          className="input text-left tabular-nums"
                           placeholder="0.00"
                         />
                       </Field>
@@ -2094,7 +2126,7 @@ const CreatePurchaseOrder = () => {
             <div className="card flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
               <p className="text-xs text-ink-500">
                 {submitDisabled
-                  ? `Select company, vendor and GST type${currency !== "INR" ? ", and enter an exchange rate" : ""} to continue.`
+                  ? `Select company, vendor, GST type, PO type, contact person and contact number${currency !== "INR" ? ", and enter an exchange rate" : ""} to continue.`
                   : "Review the details above, then create the purchase order."}
               </p>
               {submitting ? (
