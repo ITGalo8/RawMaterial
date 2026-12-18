@@ -1567,7 +1567,8 @@ const ShowPurchaseOrder = () => {
   const menuActions = (po) =>
     [
       // A PO that has been transferred to other warehouses can no longer be edited
-      { key: "edit", show: po?.status === "Draft" && !po?.is_transfer, label: "Edit Order", icon: <HiPencilAlt />, onClick: () => handleUpdatePo(po) },
+      // A PO created by a transfer (has source_po_id) can't be edited either
+      { key: "edit", show: po?.status === "Draft" && !po?.is_transfer && !hasSourcePo(po), label: "Edit Order", icon: <HiPencilAlt />, onClick: () => handleUpdatePo(po) },
       { key: "email", show: canSendEmail(po), label: "Email to Vendor", icon: <MdEmail />, onClick: () => handleSendEmail(po.id, po?.poNumber), disabled: emailLoading },
       {
         key: "transfer",
