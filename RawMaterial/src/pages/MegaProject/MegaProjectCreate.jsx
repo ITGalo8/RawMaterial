@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import Api from '../../auth/Api'
+import { useDraftState } from './useDraftState'
+import ClearDraftButton from './ClearDraftButton'
 import MultiSelect from '../../components/dropdown/MultiSelect'
 
 const INITIAL_FORM_DATA = {
@@ -17,11 +19,18 @@ const INITIAL_FORM_DATA = {
 }
 
 const MegaProjectCreate = () => {
-  const [formData, setFormData] = useState(INITIAL_FORM_DATA)
+  const [formData, setFormData] = useDraftState('mega-project-create:form', INITIAL_FORM_DATA)
   const [loading, setLoading] = useState(false)
   const [tableConfigurations, setTableConfigurations] = useState([])
   const [loadingTableConfigurations, setLoadingTableConfigurations] = useState(true)
   const [tableConfigurationError, setTableConfigurationError] = useState('')
+  const [pvModules, setPvModules] = useState([])
+  const [loadingPvModules, setLoadingPvModules] = useState(true)
+  const [pvModuleError, setPvModuleError] = useState('')
+  const [tableConfigurationQuantities, setTableConfigurationQuantities] = useDraftState(
+    'mega-project-create:table-config-qty',
+    {}
+  )
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
 
@@ -61,9 +70,55 @@ const MegaProjectCreate = () => {
     fetchTableConfigurations()
   }, [])
 
+  useEffect(() => {
+    const fetchPvModules = async () => {
+      try {
+        const response = await Api.get('/v2/mega-project/pv-module/show', {
+          params: { page: 1, limit: 1000 },
+        })
+        const modules = Array.isArray(response.data) ? response.data : response.data?.data
+
+        if (!Array.isArray(modules)) {
+          throw new Error('Invalid PV module response')
+        }
+
+        setPvModules(
+          modules
+            .filter((pvModule) => pvModule?.name)
+            .map((pvModule) => ({
+              id: pvModule.id,
+              label: [pvModule.name, pvModule.watt].filter(Boolean).join(' - '),
+            }))
+        )
+      } catch (requestError) {
+        setPvModuleError(
+          requestError.response?.data?.message ||
+            requestError.message ||
+            'Failed to load PV modules'
+        )
+      } finally {
+        setLoadingPvModules(false)
+      }
+    }
+
+    fetchPvModules()
+  }, [])
+
   const handleChange = (event) => {
     const { name, value } = event.target
     setFormData((current) => ({ ...current, [name]: value }))
+  }
+
+  const hasDraft =
+    Object.values(formData).some((value) =>
+      Array.isArray(value) ? value.length > 0 : String(value ?? '').trim() !== ''
+    ) || Object.keys(tableConfigurationQuantities).length > 0
+
+  const clearDraft = () => {
+    setFormData(INITIAL_FORM_DATA)
+    setTableConfigurationQuantities({})
+    setError('')
+    setMessage('')
   }
 
   const handleSubmit = async (event) => {
@@ -84,6 +139,20 @@ const MegaProjectCreate = () => {
       return
     }
 
+    const invalidQuantity = payload.table_configuration.find((name) => {
+      const quantity = Number(tableConfigurationQuantities[name])
+      return !Number.isFinite(quantity) || quantity <= 0
+    })
+    if (invalidQuantity) {
+      setError(`Enter a quantity greater than 0 for ${invalidQuantity}`)
+      return
+    }
+
+    payload.table_configuration = payload.table_configuration.map((name) => ({
+      name,
+      quantity: Number(tableConfigurationQuantities[name]),
+    }))
+
     setLoading(true)
     setError('')
     setMessage('')
@@ -92,6 +161,7 @@ const MegaProjectCreate = () => {
       const response = await Api.post('/v2/mega-project/create', payload)
       setMessage(response.data?.message || 'Mega project created successfully')
       setFormData(INITIAL_FORM_DATA)
+      setTableConfigurationQuantities({})
     } catch (requestError) {
       setError(
         requestError.response?.data?.message ||
@@ -110,6 +180,11 @@ const MegaProjectCreate = () => {
   return (
     <div className="p-6 max-w-6xl mx-auto">
       <form onSubmit={handleSubmit} className="space-y-5">
+        {hasDraft && (
+          <div className="flex justify-end">
+            <ClearDraftButton hasDraft={hasDraft} onClear={clearDraft} disabled={loading} />
+          </div>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label htmlFor="name" className="block text-sm font-medium text-ink-700 mb-1">
@@ -202,6 +277,7 @@ const MegaProjectCreate = () => {
                 }))
               }
               label="Table Configuration *"
+              showSelectedPills={false}
               placeholder="Select table configurations"
               loadingText={
                 loadingTableConfigurations
@@ -215,6 +291,64 @@ const MegaProjectCreate = () => {
               </p>
             )}
           </div>
+
+          {formData.table_configuration.length > 0 && (
+            <div className="md:col-span-2">
+              <p className="mb-1.5 text-sm font-medium text-ink-700">
+                Table Configuration Quantity <span className="text-red-600">*</span>
+              </p>
+              <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {formData.table_configuration.map((name, index) => (
+                  <li
+                    key={name}
+                    className="flex items-center gap-2 rounded-lg border border-ink-200 bg-white px-3 py-2 focus-within:border-brand-400"
+                  >
+                    <label
+                      htmlFor={`table_configuration_quantity_${index}`}
+                      className="min-w-0 flex-1 truncate text-sm font-semibold text-ink-800"
+                      title={name}
+                    >
+                      {name}
+                    </label>
+                    <input
+                      type="number"
+                      id={`table_configuration_quantity_${index}`}
+                      min="1"
+                      step="1"
+                      inputMode="numeric"
+                      placeholder="Qty"
+                      value={tableConfigurationQuantities[name] ?? ''}
+                      onChange={(event) =>
+                        setTableConfigurationQuantities((current) => ({
+                          ...current,
+                          [name]: event.target.value,
+                        }))
+                      }
+                      className="w-24 flex-none rounded-md border border-ink-300 px-2 py-1 text-right text-sm focus:outline-none focus:ring-2 focus:ring-brand-400/40"
+                      required
+                      disabled={loading}
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFormData((current) => ({
+                          ...current,
+                          table_configuration: current.table_configuration.filter(
+                            (selected) => selected !== name
+                          ),
+                        }))
+                      }
+                      className="flex h-6 w-6 flex-none items-center justify-center rounded text-lg leading-none text-ink-400 hover:bg-ink-100 hover:text-ink-700"
+                      aria-label={`Remove ${name}`}
+                      disabled={loading}
+                    >
+                      ×
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           <div>
             <label htmlFor="plant_capacity_ac" className="block text-sm font-medium text-ink-700 mb-1">
@@ -268,18 +402,34 @@ const MegaProjectCreate = () => {
             <label htmlFor="pv_module_datasheet" className="block text-sm font-medium text-ink-700 mb-1">
               PV Module Datasheet <span className="text-red-600">*</span>
             </label>
-            <input
-              type="text"
+            <select
               id="pv_module_datasheet"
               name="pv_module_datasheet"
               value={formData.pv_module_datasheet}
               onChange={handleChange}
-              className={fieldClassName}
+              className={`${fieldClassName} bg-white text-sm`}
               required
-              disabled={loading}
-            />
+              disabled={loading || loadingPvModules}
+            >
+              <option value="">
+                {loadingPvModules
+                  ? 'Loading PV modules...'
+                  : pvModules.length
+                    ? 'Select PV module'
+                    : 'No PV modules available'}
+              </option>
+              {pvModules.map((pvModule) => (
+                <option key={pvModule.id} value={pvModule.label}>
+                  {pvModule.label}
+                </option>
+              ))}
+            </select>
+            {pvModuleError && (
+              <p role="alert" className="mt-1 text-sm text-red-600">
+                {pvModuleError}
+              </p>
+            )}
           </div>
-
           <div>
             <label htmlFor="site_location" className="block text-sm font-medium text-ink-700 mb-1">
               Site Location <span className="text-red-600">*</span>
@@ -296,7 +446,7 @@ const MegaProjectCreate = () => {
             />
           </div>
 
-          <div className="flex items-end">
+          <div className="flex flex-wrap items-end gap-3">
             <button
               type="submit"
               disabled={loading}

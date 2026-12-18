@@ -77,6 +77,7 @@ const MmsTableConfiguration = lazy(() => import("./pages/MegaProject/MmsTableCon
 const MegaProjectStructure = lazy(() => import("./pages/MegaProject/MegaProjectStructure"));
 const ModuleMountingStructure = lazy(() => import("./pages/MegaProject/ModuleMountingStructure"));
 const MegaProjectHistory = lazy(() => import("./pages/MegaProject/MegaProjectHistory"));
+const CommonItem = lazy(() => import("./pages/MegaProject/CommonItem"));
 
 const ProtectedRoute = ({ children, allowedRoles = [] }) => {
   const { user, loading } = useUser();
@@ -483,6 +484,15 @@ const AppRoutes = () => {
           element={
             <ProtectedRoute allowedRoles={["Purchase"]}>
               <ModuleMountingStructure />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="common-item"
+          element={
+            <ProtectedRoute allowedRoles={["Purchase"]}>
+              <CommonItem />
             </ProtectedRoute>
           }
         />

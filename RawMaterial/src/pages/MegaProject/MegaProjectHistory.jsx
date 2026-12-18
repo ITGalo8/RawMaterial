@@ -12,9 +12,10 @@ import {
   HiUserCircle,
   HiViewGrid,
   HiEye,
+  HiArrowLeft,
 } from 'react-icons/hi'
 import { fetchMegaProjectsPage, fetchItemNameMap } from './megaProjectApi'
-import ProjectItemsModal from './ProjectItemsModal'
+import ProjectItemsPanel from './ProjectItemsPanel'
 
 const PAGE_SIZES = [10, 25, 50]
 
@@ -36,15 +37,22 @@ const configList = (project) =>
 const ConfigChips = ({ configs }) =>
   configs.length ? (
     <div className="flex flex-wrap gap-1">
-      {configs.map((config) => (
-        <span
-          key={config}
-          className="inline-flex items-center gap-1 rounded-md border border-ink-200 bg-ink-50 px-2 py-0.5 text-xs font-medium text-ink-800"
-        >
-          <HiViewGrid className="h-3 w-3 text-ink-400" />
-          {config}
-        </span>
-      ))}
+      {configs.map((config, index) => {
+        // Older projects store plain names; newer ones store { name, quantity }.
+        const label =
+          typeof config === 'string'
+            ? config
+            : `${config.name ?? ''}${config.quantity != null ? ` × ${config.quantity}` : ''}`
+        return (
+          <span
+            key={`${label}-${index}`}
+            className="inline-flex items-center gap-1 rounded-md border border-ink-200 bg-ink-50 px-2 py-0.5 text-xs font-medium text-ink-800"
+          >
+            <HiViewGrid className="h-3 w-3 text-ink-400" />
+            {label}
+          </span>
+        )
+      })}
     </div>
   ) : (
     <span className="text-xs text-ink-400">Not configured</span>
@@ -77,7 +85,7 @@ const Field = ({ label, value }) => (
   </div>
 )
 
-// Opens the BOM items window; shows the item total
+// Opens the project's full-screen view; shows the item total
 const ViewItemsButton = ({ total, onClick }) => (
   <button
     type="button"
@@ -110,7 +118,7 @@ const MegaProjectHistory = () => {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
-  const [itemsProject, setItemsProject] = useState(null) // project whose BOM items are open
+  const [itemsProject, setItemsProject] = useState(null) // project open in the full-screen view
   const [itemNames, setItemNames] = useState({})
 
   // Item names for the BOM item ids (loaded once; ids are shown if this fails)
@@ -162,6 +170,80 @@ const MegaProjectHistory = () => {
   const from = total === 0 ? 0 : (page - 1) * limit + 1
   const to = Math.min(page * limit, total)
   const firstLoad = loading && projects.length === 0
+
+  const openProject = (project) => {
+    setItemsProject(project)
+    window.scrollTo({ top: 0 })
+  }
+
+  // Full-screen view of one project: every field, then its BOM items.
+  // The list keeps its page, search and sort for when the user goes back.
+  if (itemsProject) {
+    const project = itemsProject
+    const counts = itemCounts(project)
+    return (
+      <div className="p-4 sm:p-6">
+        <div className="mx-auto max-w-[1600px] space-y-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex min-w-0 items-start gap-3">
+              <button
+                type="button"
+                onClick={() => setItemsProject(null)}
+                aria-label="Back to Mega Project History"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-ink-200 bg-white text-ink-600 hover:bg-ink-100"
+              >
+                <HiArrowLeft className="h-4 w-4" />
+              </button>
+              <div className="min-w-0">
+                <h1 className="break-words text-lg font-bold text-ink-950 sm:text-xl">{show(project.name)}</h1>
+                <p className="flex items-center gap-1 text-sm text-ink-600">
+                  <HiOfficeBuilding className="h-4 w-4 shrink-0 text-ink-400" />
+                  {show(project.client)}
+                </p>
+              </div>
+            </div>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-brand-100 px-3 py-1 text-sm font-bold text-ink-950">
+              <HiLightningBolt className="h-4 w-4" />
+              {show(project.capacity)}
+            </span>
+          </div>
+
+          <div className="card space-y-4 p-4 sm:p-5">
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 lg:grid-cols-4">
+              <Field label="Consultant" value={show(project.consultant)} />
+              <Field label="EPC" value={show(project.epc)} />
+              <Field label="Plant AC" value={show(project.plant_capacity_ac)} />
+              <Field label="Plant DC" value={show(project.plant_capacity_dc)} />
+              <Field label="Tilt Angle" value={show(project.tilt_angle)} />
+              <Field label="PV Datasheet" value={show(project.pv_module_datasheet)} />
+              {project.table_plate && <Field label="Table Plate" value={project.table_plate} />}
+            </dl>
+
+            <div>
+              <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-ink-400">Site Location</div>
+              <div className="flex gap-1.5 text-sm text-ink-800">
+                <HiLocationMarker className="mt-0.5 h-4 w-4 shrink-0 text-ink-400" />
+                <span className="break-words">{show(project.site_location)}</span>
+              </div>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              <div>
+                <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-ink-400">Table Config</div>
+                <ConfigChips configs={configList(project)} />
+              </div>
+              <div>
+                <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-ink-400">BOM Items</div>
+                <CountStrip counts={counts} />
+              </div>
+            </div>
+          </div>
+
+          <ProjectItemsPanel key={project.id} project={project} itemNames={itemNames} />
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="p-4 sm:p-6">
@@ -301,7 +383,7 @@ const MegaProjectHistory = () => {
                           </td>
                           <td>
                             <CountStrip counts={counts} compact />
-                            <ViewItemsButton total={counts.total} onClick={() => setItemsProject(project)} />
+                            <ViewItemsButton total={counts.total} onClick={() => openProject(project)} />
                           </td>
                         </tr>
                       )
@@ -352,7 +434,7 @@ const MegaProjectHistory = () => {
 
                       <div className="mt-3">
                         <CountStrip counts={counts} />
-                        <ViewItemsButton total={counts.total} onClick={() => setItemsProject(project)} />
+                        <ViewItemsButton total={counts.total} onClick={() => openProject(project)} />
                       </div>
                     </article>
                   )
@@ -412,13 +494,6 @@ const MegaProjectHistory = () => {
         </div>
       </div>
 
-      {itemsProject && (
-        <ProjectItemsModal
-          project={itemsProject}
-          itemNames={itemNames}
-          onClose={() => setItemsProject(null)}
-        />
-      )}
     </div>
   )
 }

@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import Api from '../../auth/Api'
+import { useDraftState } from './useDraftState'
+import ClearDraftButton from './ClearDraftButton'
 import MultiSelect from '../../components/dropdown/MultiSelect'
 import SearchableSelect from '../../components/dropdown/SearchableSelect'
 import { fetchAllMegaProjects, fetchTableConfigurations } from './megaProjectApi'
@@ -37,11 +39,11 @@ const toPayloadItem = (itemId, row) => {
 
 const ModuleMountingStructure = () => {
   const [items, setItems] = useState([])
-  const [selectedItemIds, setSelectedItemIds] = useState([])
-  const [rows, setRows] = useState({}) // itemId -> field values
+  const [selectedItemIds, setSelectedItemIds] = useDraftState('module-mounting:items', [])
+  const [rows, setRows] = useDraftState('module-mounting:rows', {}) // itemId -> field values
   const [megaProjects, setMegaProjects] = useState([])
-  const [selectedMegaProjectId, setSelectedMegaProjectId] = useState('')
-  const [tableConfigName, setTableConfigName] = useState('')
+  const [selectedMegaProjectId, setSelectedMegaProjectId] = useDraftState('module-mounting:project', '')
+  const [tableConfigName, setTableConfigName] = useDraftState('module-mounting:table-config', '')
   const [tableConfigs, setTableConfigs] = useState([])
   const [loadingTableConfigs, setLoadingTableConfigs] = useState(true)
   const [tableConfigError, setTableConfigError] = useState('')
@@ -65,6 +67,17 @@ const ModuleMountingStructure = () => {
       ...current,
       [itemId]: { ...(current[itemId] || emptyRow()), [name]: value },
     }))
+  }
+
+  const hasDraft = Boolean(selectedMegaProjectId) || Boolean(tableConfigName) || selectedItemIds.length > 0
+
+  const clearDraft = () => {
+    setSelectedMegaProjectId('')
+    setTableConfigName('')
+    setSelectedItemIds([])
+    setRows({})
+    setError('')
+    setMessage('')
   }
 
   const handleSubmit = async (event) => {
@@ -156,6 +169,11 @@ const ModuleMountingStructure = () => {
   return (
     <div className="p-6 max-w-6xl mx-auto">
       <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        {hasDraft && (
+          <div className="flex justify-end md:col-span-2">
+            <ClearDraftButton hasDraft={hasDraft} onClear={clearDraft} disabled={submitting} />
+          </div>
+        )}
         <div>
           <label className="block text-sm font-medium text-ink-700 mb-1">
             Mega Project <span className="text-red-600">*</span>
@@ -287,7 +305,7 @@ const ModuleMountingStructure = () => {
           </p>
         )}
 
-        <div className="flex justify-end md:col-span-2">
+        <div className="flex flex-wrap items-center justify-end gap-3 md:col-span-2">
           <button
             type="submit"
             disabled={busy}
