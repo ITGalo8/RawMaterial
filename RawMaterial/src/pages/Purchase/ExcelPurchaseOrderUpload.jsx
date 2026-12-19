@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import * as XLSX from 'xlsx';
 import Api from '../../auth/Api';
 
@@ -117,6 +117,35 @@ const VALID_GST_TYPE_LABELS = GST_TYPE_OPTIONS.map(o => o.label);
 const getGstTypeLabel = (value) =>
   GST_TYPE_OPTIONS.find(o => o.value === value)?.label || value;
 
+// Compare unit names ignoring case and extra spaces ("metric  ton (mt)" == "Metric Ton (MT)")
+const unitKey = (value) => String(value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+// Row numbers as short ranges: [1,2,3,5,7,8] -> "1-3, 5, 7-8"
+const formatRowRanges = (rows) => {
+  const sorted = [...new Set(rows)].sort((a, b) => a - b);
+  const parts = [];
+  for (let i = 0; i < sorted.length; i++) {
+    let j = i;
+    while (j + 1 < sorted.length && sorted[j + 1] === sorted[j] + 1) j++;
+    parts.push(j > i ? `${sorted[i]}-${sorted[j]}` : `${sorted[i]}`);
+    i = j;
+  }
+  return parts;
+};
+
+// Closest unit name for a wrong one: "No." -> "Nos", "kgs" -> "Kg", "mtr." -> "Mtr"
+const suggestUnit = (raw, names) => {
+  const bare = (v) => String(v ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const r = bare(raw);
+  if (!r) return '';
+  return (
+    names.find((n) => bare(n) === r) ||
+    names.find((n) => bare(n).startsWith(r)) ||
+    names.find((n) => r.startsWith(bare(n))) ||
+    ''
+  );
+};
+
 const ExcelPurchaseOrderUpload = ({
   onSuccess,
   onClose,
@@ -131,6 +160,35 @@ const ExcelPurchaseOrderUpload = ({
   const [step, setStep] = useState(1);
   const [results, setResults] = useState(null);
   const [groupedData, setGroupedData] = useState([]);
+
+  // Valid units come from the unit master; an Excel unit must match one of these names
+  const [unitNames, setUnitNames] = useState([]);
+  const [unitsStatus, setUnitsStatus] = useState('loading'); // loading | ready | error
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await Api.get('/common/unit/view');
+        const names = (res?.data?.data || []).map((u) => String(u?.name ?? '').trim()).filter(Boolean);
+        if (cancelled) return;
+        setUnitNames(names);
+        setUnitsStatus(names.length ? 'ready' : 'error');
+      } catch (error) {
+        console.error('Error fetching units:', error);
+        if (!cancelled) setUnitsStatus('error');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Excel unit -> the exact name from the unit master, or '' when it doesn't match
+  const matchUnit = useCallback(
+    (value) => unitNames.find((name) => unitKey(name) === unitKey(value)) || '',
+    [unitNames],
+  );
 
   // Download template with multi-item support and other charges columns
   const downloadTemplate = useCallback(() => {
@@ -152,7 +210,7 @@ const ExcelPurchaseOrderUpload = ({
         'Item Name': 'Panel Main Tube',
         'HSN Code': '12345678',
         'Model Number': 'MODEL001',
-        'Unit': 'KG',
+        'Unit': 'Kg',
         'Quantity': '100',
         'Rate': '500.00',
         'GST Rate (%)': '18',
@@ -177,7 +235,7 @@ const ExcelPurchaseOrderUpload = ({
         'Item Name': 'Panel Purlin (HDG)',
         'HSN Code': '87654321',
         'Model Number': 'MODEL002',
-        'Unit': 'KG',
+        'Unit': 'Kg',
         'Quantity': '101',
         'Rate': '500.01',
         'GST Rate (%)': '18',
@@ -225,11 +283,19 @@ const ExcelPurchaseOrderUpload = ({
     ]);
     gstTypeSheet['!cols'] = [{ wch: 20 }];
 
+    // And a sheet listing the valid Unit values (from the unit master)
+    const unitSheet = XLSX.utils.aoa_to_sheet([
+      ['Valid Unit Values'],
+      ...unitNames.map(u => [u])
+    ]);
+    unitSheet['!cols'] = [{ wch: 22 }];
+
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Purchase Orders');
     XLSX.utils.book_append_sheet(wb, gstTypeSheet, 'GST Type Reference');
+    XLSX.utils.book_append_sheet(wb, unitSheet, 'Unit Reference');
     XLSX.writeFile(wb, 'purchase_order_template.xlsx');
-  }, []);
+  }, [unitNames]);
 
   // Normalize a GST Type input to the internal option value (e.g. "IGST_18").
   // Accepts the display label ("IGST 18%"), the raw value ("IGST_18"), or
@@ -326,7 +392,9 @@ const ExcelPurchaseOrderUpload = ({
             itemName: String(row['Item Name'] || ''),
             hsnCode: String(row['HSN Code'] || ''),
             modelNumber: String(row['Model Number'] || ''),
-            unit: String(row['Unit'] || ''),
+            // Matched to the unit master's exact name; '' when it isn't a valid unit
+            unit: matchUnit(row['Unit']),
+            unitRaw: String(row['Unit'] ?? '').trim(),
             // Use ?? so a legitimate numeric 0 doesn't get collapsed to ''
             quantity: String(row['Quantity'] ?? ''),
             rate: String(row['Rate'] ?? ''),
@@ -354,7 +422,7 @@ const ExcelPurchaseOrderUpload = ({
     };
 
     reader.readAsArrayBuffer(file);
-  }, [companyList, vendorList, warehouseList, itemList]);
+  }, [companyList, vendorList, warehouseList, itemList, matchUnit]);
 
   // Handle file upload
   const handleFileUpload = useCallback((event) => {
@@ -377,9 +445,20 @@ const ExcelPurchaseOrderUpload = ({
       return;
     }
 
+    // Units are needed to check the Unit column
+    if (unitsStatus !== 'ready') {
+      alert(
+        unitsStatus === 'loading'
+          ? 'Units are still loading. Please try again in a moment.'
+          : 'Could not load the unit list, so the Unit column cannot be checked. Please reload the page and try again.'
+      );
+      event.target.value = '';
+      return;
+    }
+
     setFile(selectedFile);
     readExcelFile(selectedFile);
-  }, [readExcelFile]);
+  }, [readExcelFile, unitsStatus]);
 
   // Group data by PO Reference
   const groupByPOReference = (data) => {
@@ -410,7 +489,8 @@ const ExcelPurchaseOrderUpload = ({
           cellNo: row.cellNo,
           otherCharges: [], // will collect unique charges
           isValid: true,
-          errors: []
+          errors: [],
+          rowIssues: []
         };
       }
       groups[key].rows.push(row);
@@ -434,11 +514,10 @@ const ExcelPurchaseOrderUpload = ({
 
     // Validate each group
     Object.values(groups).forEach(group => {
-      const errors = validateGroup(group);
-      if (errors.length > 0) {
-        group.isValid = false;
-        group.errors = errors;
-      }
+      const { errors, rowIssues } = validateGroup(group);
+      group.errors = errors;
+      group.rowIssues = rowIssues;
+      group.isValid = errors.length === 0 && rowIssues.length === 0;
     });
 
     return Object.values(groups);
@@ -482,33 +561,73 @@ const ExcelPurchaseOrderUpload = ({
       errors.push('At least one item is required');
     }
 
+    // Same problem on many rows is reported once, with the list of rows
+    const issues = new Map();
+    const addIssue = (key, message, rowNo, extra = {}) => {
+      if (!issues.has(key)) issues.set(key, { key, message, rows: [], ...extra });
+      issues.get(key).rows.push(rowNo);
+    };
+
     group.rows.forEach((row, index) => {
+      const rowNo = index + 1;
       if (!row.itemId && !row.itemName) {
-        errors.push(`Row ${index + 1}: Item name is required`);
+        addIssue('item-missing', 'Item name is missing', rowNo);
       } else if (!row.itemId && row.itemName) {
-        errors.push(`Row ${index + 1}: Item "${row.itemName}" not found in system`);
+        addIssue(`item:${row.itemName.toLowerCase()}`, `Item "${row.itemName}" not found in system`, rowNo);
       }
 
-      if (!row.unit) {
-        errors.push(`Row ${index + 1}: Unit is required`);
+      if (!row.unitRaw) {
+        addIssue('unit-missing', 'Unit is missing', rowNo);
+      } else if (!row.unit) {
+        addIssue(`unit:${unitKey(row.unitRaw)}`, `Unit "${row.unitRaw}" is not a valid unit`, rowNo, {
+          badUnit: row.unitRaw,
+        });
       }
 
       // Quantity: must be present and > 0 (a zero-quantity line makes no sense)
       const quantityRaw = String(row.quantity ?? '').trim();
       const quantity = parseNumericAmount(quantityRaw);
       if (!quantityRaw || isNaN(quantity) || quantity <= 0) {
-        errors.push(`Row ${index + 1}: Valid quantity is required`);
+        addIssue('qty', 'Quantity is missing or not more than 0', rowNo);
       }
 
       // Rate: must be present and >= 0 (0 is a valid rate, e.g. free samples)
       const rateRaw = String(row.rate ?? '').trim();
       const rate = parseNumericAmount(rateRaw);
       if (!rateRaw || isNaN(rate) || rate < 0) {
-        errors.push(`Row ${index + 1}: Valid rate is required`);
+        addIssue('rate', 'Rate is missing or negative', rowNo);
       }
     });
 
-    return errors;
+    return { errors, rowIssues: [...issues.values()] };
+  };
+
+  // Every wrong unit in the file (across all POs) with how many rows use it
+  const badUnits = (() => {
+    const map = new Map();
+    previewData.forEach((row) => {
+      if (row.unitRaw && !row.unit) {
+        const k = unitKey(row.unitRaw);
+        if (!map.has(k)) map.set(k, { raw: row.unitRaw, count: 0 });
+        map.get(k).count++;
+      }
+    });
+    return [...map.values()];
+  })();
+
+  // Chosen replacement per wrong unit; starts at the closest match
+  const [unitFixes, setUnitFixes] = useState({});
+  const fixFor = (raw) => unitFixes[unitKey(raw)] ?? suggestUnit(raw, unitNames);
+
+  // Replace a wrong unit on every row that uses it, then re-check all POs
+  const applyUnitFix = (raw, unitName) => {
+    if (!unitName) return;
+    const k = unitKey(raw);
+    const next = previewData.map((row) =>
+      row.unitRaw && !row.unit && unitKey(row.unitRaw) === k ? { ...row, unit: unitName, unitRaw: unitName } : row
+    );
+    setPreviewData(next);
+    setGroupedData(groupByPOReference(next));
   };
 
   // Auto-fill form with grouped data (single PO with multiple items)
@@ -655,6 +774,50 @@ const ExcelPurchaseOrderUpload = ({
         </div>
       </div>
 
+      {badUnits.length > 0 && (
+        <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-4">
+          <p className="text-sm font-semibold text-amber-900">
+            {badUnits.length} unit(s) in this file are not in the unit list
+          </p>
+          <p className="mb-3 text-xs text-amber-800">
+            Pick the correct unit and click Replace. It changes every row that uses it, so you don't need to upload again.
+          </p>
+          <div className="space-y-2">
+            {badUnits.map(({ raw, count }) => (
+              <div key={unitKey(raw)} className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="rounded bg-white px-2 py-1 font-mono font-semibold text-red-700 ring-1 ring-red-200">
+                  {raw}
+                </span>
+                <span className="text-xs text-ink-500">{count} row(s) →</span>
+                <select
+                  value={fixFor(raw)}
+                  onChange={(e) => setUnitFixes((prev) => ({ ...prev, [unitKey(raw)]: e.target.value }))}
+                  className="input h-8 w-48 py-0 text-sm"
+                  aria-label={`Replacement for unit ${raw}`}
+                >
+                  <option value="">Select unit</option>
+                  {unitNames.map((u) => (
+                    <option key={u} value={u}>{u}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => applyUnitFix(raw, fixFor(raw))}
+                  disabled={!fixFor(raw)}
+                  className="h-8 rounded bg-ink-950 px-3 text-xs font-semibold text-white hover:bg-ink-800 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  Replace
+                </button>
+              </div>
+            ))}
+          </div>
+          <details className="mt-3 text-xs text-amber-900">
+            <summary className="cursor-pointer font-semibold">Valid units</summary>
+            <p className="mt-1">{unitNames.join(', ')}</p>
+          </details>
+        </div>
+      )}
+
       {/* Grouped PO Cards */}
       <div className="space-y-6 max-h-96 overflow-y-auto">
         {groupedData.map((group, index) => (
@@ -697,11 +860,32 @@ const ExcelPurchaseOrderUpload = ({
               </div>
             </div>
 
-            {!group.isValid && group.errors.length > 0 && (
-              <div className="mb-3 p-2 bg-red-100 border border-red-200 rounded">
-                {group.errors.map((error, idx) => (
-                  <p key={idx} className="text-xs text-red-700">• {error}</p>
-                ))}
+            {!group.isValid && (
+              <div className="mb-3 rounded border border-red-200 bg-white p-3">
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-red-700">
+                  {group.errors.length + group.rowIssues.length} problem(s) to fix
+                </p>
+                <ul className="space-y-1.5">
+                  {group.errors.map((error, idx) => (
+                    <li key={`h${idx}`} className="text-xs text-red-700">• {error}</li>
+                  ))}
+                  {group.rowIssues.map((issue) => {
+                    const ranges = formatRowRanges(issue.rows);
+                    const shown = ranges.slice(0, 12);
+                    return (
+                      <li key={issue.key} className="text-xs text-red-700">
+                        <span className="font-semibold">• {issue.message}</span>
+                        <span className="ml-1.5 rounded bg-red-100 px-1.5 py-0.5 font-semibold tabular-nums">
+                          {issue.rows.length} row(s)
+                        </span>
+                        <span className="ml-1.5 text-red-600" title={ranges.join(', ')}>
+                          Rows {shown.join(', ')}
+                          {ranges.length > shown.length && ` … +${ranges.length - shown.length} more`}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
               </div>
             )}
 
@@ -726,7 +910,12 @@ const ExcelPurchaseOrderUpload = ({
                       <td className="px-3 py-2 whitespace-nowrap text-ink-500">{row.hsnCode || '-'}</td>
                       <td className="px-3 py-2 whitespace-nowrap text-ink-900">{row.quantity}</td>
                       <td className="px-3 py-2 whitespace-nowrap text-ink-900">{row.rate}</td>
-                      <td className="px-3 py-2 whitespace-nowrap text-ink-500">{row.unit}</td>
+                      <td
+                        className={`px-3 py-2 whitespace-nowrap ${row.unit ? 'text-ink-500' : 'font-semibold text-red-600'}`}
+                        title={row.unit ? undefined : 'Not a valid unit'}
+                      >
+                        {row.unit || row.unitRaw || '—'}
+                      </td>
                       <td className="px-3 py-2 whitespace-nowrap text-ink-900">
                         {row.gstRate !== '' ? `${row.gstRate}%` : '-'}
                       </td>

@@ -66,7 +66,7 @@ export const flatMenuItems = [
   { path: "item-wise-container", label: "Item Wise Container", icon: MdInventory, roles: ["Store"] },
   { path: "user-stock-data", label: "User Stock History", icon: MdManageHistory, roles: ["Store", "Production"] },
   { path: "register-employee", label: "Register Employee", icon: MdPersonAdd, roles: ["Purchase"], afterMenu: "oil" },
-  { path: "direct-item-issue-history", label: "Direct Item Issue History", icon: MdReceiptLong, roles: ["Store", "Production", "Purchase"] },
+  { path: "direct-item-issue-history", label: "Direct Item Issue History", icon: MdReceiptLong, roles: ["Store", "Production"] },
   { path: "purchase-dashboard", label: "Purchase Dashboard", roleLabels: { Admin: "Admin Dashboard" }, icon: MdDashboard, roles: ["Purchase", "Admin"] },
   { path: "store-tracking", label: "Service Tracking", icon: MdTrackChanges, roles: ["Store", "Production", "Admin"] },
   { path: "po-invoice", label: "PO Invoice", icon: MdDescription, roles: ["Verification", "Admin", "Accounts"] },
@@ -122,6 +122,7 @@ export const nestedMenus = [
     items: [
       { path: "create-purchase-order", label: "Create Purchase Order", roles: ["Purchase"] },
       { path: "show-purchase-orders", label: "Show Purchase Orders", roles: ["Purchase"] },
+      { path: "import-details", label: "Import Details", roles: ["Purchase"] },
       { path: "invoice-po", label: "Invoice PO Document", roles: ["Purchase"] },
       { path: "pre-po-request-history", label: "Pre Po Request History", roles: ["Purchase", "PrePurchase", "Production"] },
       { path: "po-order-details", label: "PO Received Details", roles: ["Purchase", "Production", "Admin"] },

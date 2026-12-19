@@ -1210,7 +1210,8 @@ const CreatePurchaseOrder = () => {
           selectedItem: item.id || '',
           hsnCode: hsnCode,
           modelNumber: item.modelNumber || '',
-          selectedUnit: masterUnit || item.unit || '',
+          // The Excel unit is already checked against the unit master, so it wins
+          selectedUnit: item.unit || masterUnit || '',
           itemUnit: masterUnit,
           rate: toStr(item.rate ?? ''),
           quantity: toStr(item.quantity ?? ''),

@@ -13,6 +13,7 @@ import {
   HiUserGroup,
   HiSwitchHorizontal,
   HiEye,
+  HiGlobeAlt,
 } from "react-icons/hi";
 import {
   MdCancelPresentation,
@@ -23,7 +24,6 @@ import {
 import { AiOutlineSync } from "react-icons/ai";
 import { FaCloudDownloadAlt } from "react-icons/fa";
 import { FiSend } from "react-icons/fi";
-import PoItemsModal from "./PoItemsModal";
 import { withSerialNos } from "../../utils/poSerialNo";
 
 // Order PO items by their saved serial number so the edit form shows them in PO order.
@@ -64,7 +64,11 @@ const ShowPurchaseOrder = () => {
   const [vendorsLoading, setVendorsLoading] = useState(false);
   const [loadingItems, setLoadingItems] = useState({});
   // PO whose items popup is open (from the list's Items button)
-  const [itemsPopupPo, setItemsPopupPo] = useState(null);
+  // Items open on their own page; the PO (with receipts) goes along so the page needn't refetch
+  const openItemsPage = (po) =>
+    navigate(`/purchase-order-items/${po.id}`, {
+      state: { po, statusLabel: getStatusLabel(po.status), statusClass: getStatusColor(po.status) },
+    });
   const [invoiceData, setInvoiceData] = useState({
     invoiceNumber: "",
     invoiceFile: null,
@@ -86,6 +90,7 @@ const ShowPurchaseOrder = () => {
     vendorId: "",
     vendorName: "",
     gstType: "",
+    type: "",
     items: [], // each item: { id, name, hsnCode, modelNumber, unit, quantity, rate, gstRate, total, itemDetail, source }
     otherCharges: [],
     poNumber: "",
@@ -715,6 +720,10 @@ const ShowPurchaseOrder = () => {
         vendorId: orderDetails.vendorId || "",
         vendorName: orderDetails.vendorName || "",
         gstType: orderDetails?.gstType || "",
+        // "DOMESTIC" | "IMPORT"; required, sent as `type`
+        type: ["DOMESTIC", "IMPORT"].includes(String(orderDetails?.type ?? orderDetails?.poType ?? "").toUpperCase())
+          ? String(orderDetails?.type ?? orderDetails?.poType).toUpperCase()
+          : "",
         items: orderDetails?.items
           ? sortBySerialNo(orderDetails.items).map((item) => ({
               id: item?.itemId || "",
@@ -1002,6 +1011,11 @@ const ShowPurchaseOrder = () => {
 
     if (!formData.vendorId) {
       alert("Please select a vendor");
+      return;
+    }
+
+    if (!formData.type) {
+      alert("Please select a PO type (DOMESTIC or IMPORT)");
       return;
     }
 
@@ -1344,36 +1358,6 @@ const ShowPurchaseOrder = () => {
     return statusOption ? statusOption.label : status;
   };
 
-  // Items popup rows: each PO item joined with its receipts (matched on purchaseOrderItemId).
-  // An item received in several lots sums good/damaged qty and shows the latest received date.
-  const getItemReceiptRows = (po) =>
-    sortBySerialNo(po?.items || []).map((item) => {
-      const lots = (po?.receipts || []).filter((r) => r.purchaseOrderItemId === item.id);
-      const sum = (key) => lots.reduce((acc, r) => acc + (Number(r[key]) || 0), 0);
-      const latestDate = lots
-        .map((r) => r.receivedDate)
-        .filter(Boolean)
-        .sort()
-        .pop();
-      return {
-        id: item.id,
-        serialNo: item.serial_no ?? item.serialNo ?? null,
-        itemName: item.itemName || item.name || "N/A",
-        itemDetail: (item.itemDetail || "").trim(),
-        unit: item.unit || "",
-        quantity: Number(item.quantity) || 0,
-        receivedQty: Number(item.receivedQty) || 0,
-        goodQty: lots.length ? sum("goodQty") : null,
-        damagedQty: lots.length ? sum("damagedQty") : null,
-        receivedDate: latestDate || null,
-        // Lots may arrive on different vehicles — list each one once
-        vehicleNumber:
-          [...new Set(lots.map((r) => r.vehicleNumber).filter(Boolean))].join(", ") || null,
-        receivedBy:
-          [...new Set(lots.map((r) => r.receivedBy).filter(Boolean))].join(", ") || null,
-      };
-    });
-
   const poSearch = async (page = 1, limit = itemsPerPage) => {
     setSrcBtnDisabled(true);
     const API_URL = "/purchase/purchase-orders/show?";
@@ -1399,6 +1383,8 @@ const ShowPurchaseOrder = () => {
           id: po.id,
           poNumber: po.poNumber,
           poDate: po.poDate,
+          // "DOMESTIC" | "IMPORT" — import POs get the Import Details page
+          type: String(po.type ?? po.poType ?? "").toUpperCase(),
           companyName: po.companyName,
           vendorName: po.vendorName,
           items: po.items || [],
@@ -1615,6 +1601,15 @@ const ShowPurchaseOrder = () => {
       >
         <FaCloudDownloadAlt /> PDF
       </button>
+      {po?.type === "IMPORT" && (
+        <button
+          onClick={() => navigate(`/import-details/${po.id}`, { state: { poNumber: po.poNumber } })}
+          title="Import details"
+          className={`btn-outline px-2.5 py-1.5 text-xs whitespace-nowrap ${stretch ? "flex-1" : "shrink-0"}`}
+        >
+          <HiGlobeAlt /> Import
+        </button>
+      )}
       {canSendApproval(po) && (
         <button
           onClick={() => handleSendApproval(po.id, po?.poNumber)}
@@ -1803,9 +1798,9 @@ const ShowPurchaseOrder = () => {
                         <td className="text-center">
                           <button
                             type="button"
-                            onClick={() => setItemsPopupPo(po)}
+                            onClick={() => openItemsPage(po)}
                             disabled={!po?.items?.length}
-                            title="View items"
+                            title="Open items page"
                             className="group inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-brand-400 bg-brand-50 py-1 pl-2.5 pr-1.5 text-xs font-semibold text-ink-950 shadow-sm transition hover:border-ink-950 hover:bg-ink-950 hover:text-white disabled:cursor-default disabled:border-ink-200 disabled:bg-ink-50 disabled:text-ink-400 disabled:shadow-none"
                           >
                             <HiEye className="h-3.5 w-3.5" />
@@ -1852,7 +1847,7 @@ const ShowPurchaseOrder = () => {
                     <div className="mt-3 flex items-center justify-between rounded-lg bg-ink-50 px-3 py-2">
                       <button
                         type="button"
-                        onClick={() => setItemsPopupPo(po)}
+                        onClick={() => openItemsPage(po)}
                         disabled={!po?.items?.length}
                         className="inline-flex items-center gap-1 rounded-full border border-brand-400 bg-brand-50 py-1 pl-2.5 pr-1.5 text-xs font-semibold text-ink-950 transition hover:border-ink-950 hover:bg-ink-950 hover:text-white disabled:border-ink-200 disabled:bg-ink-50 disabled:text-ink-400"
                       >
@@ -2744,6 +2739,23 @@ const ShowPurchaseOrder = () => {
                               {gst.label}
                             </option>
                           ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-sm font-medium text-ink-700 mb-2">
+                          PO Type <span className="text-red-500">*</span>
+                        </label>
+                        <select
+                          name="type"
+                          value={formData.type || ""}
+                          onChange={handleInputChange}
+                          className="w-full px-4 py-2.5 border border-ink-300 rounded-lg focus:ring-2 focus:ring-brand-400 focus:border-brand-500 transition-all duration-200"
+                          required
+                        >
+                          <option value="">Select PO type</option>
+                          <option value="DOMESTIC">DOMESTIC</option>
+                          <option value="IMPORT">IMPORT</option>
                         </select>
                       </div>
 
@@ -3719,17 +3731,6 @@ const ShowPurchaseOrder = () => {
           </div>
         )}
 
-        {/* Items popup (opened from the Items count in the list) */}
-        {itemsPopupPo && (
-          <PoItemsModal
-            po={itemsPopupPo}
-            rows={getItemReceiptRows(itemsPopupPo)}
-            onClose={() => setItemsPopupPo(null)}
-            formatDate={formatDate}
-            statusClass={getStatusColor(itemsPopupPo.status)}
-            statusLabel={getStatusLabel(itemsPopupPo.status)}
-          />
-        )}
       </div>
     </div>
   );
