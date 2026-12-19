@@ -122,7 +122,6 @@ export const nestedMenus = [
     items: [
       { path: "create-purchase-order", label: "Create Purchase Order", roles: ["Purchase"] },
       { path: "show-purchase-orders", label: "Show Purchase Orders", roles: ["Purchase"] },
-      { path: "import-details", label: "Import Details", roles: ["Purchase"] },
       { path: "invoice-po", label: "Invoice PO Document", roles: ["Purchase"] },
       { path: "pre-po-request-history", label: "Pre Po Request History", roles: ["Purchase", "PrePurchase", "Production"] },
       { path: "po-order-details", label: "PO Received Details", roles: ["Purchase", "Production", "Admin"] },

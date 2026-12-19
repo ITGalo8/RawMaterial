@@ -7,9 +7,7 @@ import {
   ExternalLink,
   FileText,
   Loader2,
-  Plus,
   Search,
-  Trash2,
   Upload,
   X,
 } from "lucide-react";
@@ -21,6 +19,7 @@ const SAVE_URL = "/v2/purchase/purchase-orders/import-details";
 const updateUrl = (importDetailId) => `${SAVE_URL}/${importDetailId}`;
 
 const MAX_FILE_MB = 10;
+const MAX_CONTAINERS = 100;
 const ACCEPT = ".pdf,.jpg,.jpeg,.png,.webp";
 
 // Document fields, grouped as in the API guide. Names are spelled exactly as the API expects.
@@ -37,6 +36,7 @@ const DOC_SECTIONS = [
   },
   {
     title: "HSS (third party)",
+    thirdPartyOnly: true, // shown only for a Third Party Import
     docs: [
       ["hss_aggrement_doc", "HSS Agreement"],
       ["hss_invoice_doc", "HSS Invoice"],
@@ -65,6 +65,13 @@ const DOC_SECTIONS = [
   },
 ];
 const DOC_KEYS = DOC_SECTIONS.flatMap((s) => s.docs.map(([key]) => key));
+const THIRD_PARTY_DOC_KEYS = DOC_SECTIONS.filter((s) => s.thirdPartyOnly).flatMap((s) => s.docs.map(([key]) => key));
+
+// Import type picked on the form. It decides whether the HSS (third party) documents apply.
+const IMPORT_TYPES = [
+  ["DIRECT", "Direct Import", "Goods imported directly by us"],
+  ["THIRD_PARTY", "Third Party Import", "Imported through a third party (HSS); needs the HSS documents"],
+];
 
 // Data fields: [key, label, kind]. kind: text | date (ISO yyyy-mm-dd) | int | decimal | textarea
 const FIELD_SECTIONS = [
@@ -334,6 +341,13 @@ const ImportDetailsForm = ({ poId }) => {
   const [uploading, setUploading] = useState({}); // doc key -> true while uploading
   const [docErrors, setDocErrors] = useState({});
   const [containers, setContainers] = useState([]); // [{ container_no, seal_no }]
+  const [containerCount, setContainerCount] = useState(""); // the "Number of containers" box (text so it can be cleared)
+  const [importType, setImportType] = useState("DIRECT"); // "DIRECT" | "THIRD_PARTY"
+  const isThirdParty = importType === "THIRD_PARTY";
+  // HSS documents count only for a Third Party Import
+  const activeDocs = isThirdParty
+    ? docs
+    : Object.fromEntries(Object.entries(docs).filter(([k]) => !THIRD_PARTY_DOC_KEYS.includes(k)));
   const [fieldErrors, setFieldErrors] = useState({}); // field -> message (client or API)
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -388,14 +402,22 @@ const ImportDetailsForm = ({ poId }) => {
       return next;
     });
 
-  // Container rows
-  const addContainer = () => setContainers((prev) => [...prev, { container_no: "", seal_no: "" }]);
-  const updateContainer = (index, key, value) => {
-    setContainers((prev) => prev.map((row, i) => (i === index ? { ...row, [key]: value } : row)));
+  // Container rows: the count box decides how many containers there are.
+  // Growing keeps what was typed; shrinking drops the last ones.
+  const changeContainerCount = (e) => {
+    const raw = e.target.value;
+    if (!/^\d*$/.test(raw)) return;
+    const n = Math.min(Number(raw || 0), MAX_CONTAINERS);
+    setContainerCount(raw === "" ? "" : String(n));
+    setContainers((prev) =>
+      n <= prev.length
+        ? prev.slice(0, n)
+        : [...prev, ...Array.from({ length: n - prev.length }, () => ({ container_no: "", seal_no: "" }))],
+    );
     clearFieldError("container_details");
   };
-  const removeContainer = (index) => {
-    setContainers((prev) => prev.filter((_, i) => i !== index));
+  const updateContainer = (index, key, value) => {
+    setContainers((prev) => prev.map((row, i) => (i === index ? { ...row, [key]: value } : row)));
     clearFieldError("container_details");
   };
 
@@ -405,7 +427,7 @@ const ImportDetailsForm = ({ poId }) => {
       (r) => !String(r.container_no).trim() || !String(r.seal_no).trim(),
     );
     if (badRow !== -1) {
-      errs.container_details = `Container ${badRow + 1}: enter both container no and seal no (or remove the row)`;
+      errs.container_details = `Container ${badRow + 1}: enter both container no and seal no (or lower the number of containers)`;
     }
     setFieldErrors(errs);
     return Object.keys(errs).length === 0;
@@ -417,6 +439,9 @@ const ImportDetailsForm = ({ poId }) => {
     setValues(form.values);
     setDocs(form.docs);
     setContainers(form.containers);
+    setContainerCount(form.containers.length ? String(form.containers.length) : "");
+    // A saved record with HSS documents is a Third Party Import
+    if (THIRD_PARTY_DOC_KEYS.some((k) => form.docs[k])) setImportType("THIRD_PARTY");
     setSavedRecord(record);
   };
 
@@ -451,7 +476,8 @@ const ImportDetailsForm = ({ poId }) => {
       return;
     }
 
-    const current = formToApi({ values, docs, containers });
+    // Direct Import: HSS documents are not sent (an update clears any saved ones)
+    const current = formToApi({ values, docs: activeDocs, containers });
 
     // Update: send only what changed since the last save
     if (savedRecord?.id) {
@@ -502,7 +528,8 @@ const ImportDetailsForm = ({ poId }) => {
     }
   };
 
-  const uploadedCount = DOC_KEYS.filter((k) => docs[k]).length;
+  const visibleDocKeys = isThirdParty ? DOC_KEYS : DOC_KEYS.filter((k) => !THIRD_PARTY_DOC_KEYS.includes(k));
+  const uploadedCount = visibleDocKeys.filter((k) => activeDocs[k]).length;
 
   return (
     <div className="p-4 sm:p-6">
@@ -520,7 +547,7 @@ const ImportDetailsForm = ({ poId }) => {
             <h1 className="text-lg font-bold text-ink-950 sm:text-xl">Import Details · PO {poNumber || poId}</h1>
             <p className="text-xs text-ink-500">
               {savedRecord?.id ? `Saved · record ${savedRecord.id}` : "Not saved yet"} · {uploadedCount}/
-              {DOC_KEYS.length} documents uploaded · {containers.length} container(s)
+              {visibleDocKeys.length} documents uploaded · {containers.length} container(s)
             </p>
           </div>
         </div>
@@ -545,6 +572,41 @@ const ImportDetailsForm = ({ poId }) => {
         )}
 
         <div className="space-y-5">
+          {/* Import type: Third Party Import adds the HSS documents */}
+          <section className="card">
+            <div className="card-header">
+              <h3 className="card-title">
+                Import Type <span className="text-red-500">*</span>
+              </h3>
+            </div>
+            <div className="card-body grid gap-3 sm:grid-cols-2">
+              {IMPORT_TYPES.map(([value, label, hint]) => {
+                const selected = importType === value;
+                return (
+                  <label
+                    key={value}
+                    className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition ${
+                      selected ? "border-brand-500 bg-brand-50 ring-2 ring-brand-400/30" : "border-ink-200 hover:bg-ink-50"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="import_type"
+                      value={value}
+                      checked={selected}
+                      onChange={() => setImportType(value)}
+                      className="mt-0.5 h-4 w-4 accent-ink-950"
+                    />
+                    <span>
+                      <span className="block text-sm font-semibold text-ink-950">{label}</span>
+                      <span className="block text-xs text-ink-500">{hint}</span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </section>
+
           {FIELD_SECTIONS.map((section) => (
             <section key={section.title} className="card">
               <div className="card-header">
@@ -582,54 +644,68 @@ const ImportDetailsForm = ({ poId }) => {
             </section>
           ))}
 
-          {/* Container details */}
+          {/* Container details: enter how many, then fill each one (two per row) */}
           <section className="card">
-            <div className="card-header flex items-center justify-between gap-3">
+            <div className="card-header">
               <h3 className="card-title">Container details</h3>
-              <button type="button" onClick={addContainer} className="btn-dark py-1.5 text-xs">
-                <Plus className="h-3.5 w-3.5" /> Add container
-              </button>
             </div>
-            <div className="card-body space-y-2">
-              {containers.length === 0 ? (
-                <p className="text-sm text-ink-500">No containers added.</p>
-              ) : (
-                containers.map((row, index) => (
-                  <div
-                    key={index}
-                    className="grid items-end gap-3 sm:grid-cols-[32px_minmax(0,1fr)_minmax(0,1fr)_auto]"
-                  >
-                    <span className="hidden h-[38px] items-center justify-center text-sm font-semibold text-ink-400 sm:flex">
-                      {index + 1}
-                    </span>
-                    <div>
-                      <label className="label">Container No</label>
-                      <input
-                        value={row.container_no}
-                        onChange={(e) => updateContainer(index, "container_no", e.target.value)}
-                        className="input"
-                        placeholder="Container number"
-                      />
-                    </div>
-                    <div>
-                      <label className="label">Seal No</label>
-                      <input
-                        value={row.seal_no}
-                        onChange={(e) => updateContainer(index, "seal_no", e.target.value)}
-                        className="input"
-                        placeholder="Seal number"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => removeContainer(index)}
-                      className="flex h-[38px] items-center justify-center gap-1 rounded-lg px-3 text-xs font-semibold text-red-600 hover:bg-red-50"
-                      aria-label={`Remove container ${index + 1}`}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                ))
+            <div className="card-body space-y-4">
+              <div className="max-w-xs">
+                <label className="label" htmlFor="container_count">
+                  Number of containers
+                </label>
+                <input
+                  id="container_count"
+                  type="text"
+                  inputMode="numeric"
+                  value={containerCount}
+                  onChange={changeContainerCount}
+                  placeholder="e.g. 3"
+                  className="input"
+                />
+                <p className="mt-1 text-xs text-ink-500">Up to {MAX_CONTAINERS}. Lowering the number removes the last containers.</p>
+              </div>
+
+              {containers.length > 0 && (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {containers.map((row, index) => {
+                    const incomplete = fieldErrors.container_details && (!String(row.container_no).trim() || !String(row.seal_no).trim());
+                    return (
+                      <div
+                        key={index}
+                        className={`rounded-lg border p-3 ${incomplete ? "border-red-300 bg-red-50" : "border-ink-200 bg-white"}`}
+                      >
+                        <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-500">Container {index + 1}</p>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <div>
+                            <label className="label" htmlFor={`container_no_${index}`}>
+                              Container No
+                            </label>
+                            <input
+                              id={`container_no_${index}`}
+                              value={row.container_no}
+                              onChange={(e) => updateContainer(index, "container_no", e.target.value)}
+                              className="input"
+                              placeholder="Container number"
+                            />
+                          </div>
+                          <div>
+                            <label className="label" htmlFor={`seal_no_${index}`}>
+                              Seal No
+                            </label>
+                            <input
+                              id={`seal_no_${index}`}
+                              value={row.seal_no}
+                              onChange={(e) => updateContainer(index, "seal_no", e.target.value)}
+                              className="input"
+                              placeholder="Seal number"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               )}
               {fieldErrors.container_details && (
                 <p className="text-xs text-red-600">{fieldErrors.container_details}</p>
@@ -646,7 +722,7 @@ const ImportDetailsForm = ({ poId }) => {
               </p>
             </div>
             <div className="card-body space-y-5">
-              {DOC_SECTIONS.map((section) => (
+              {DOC_SECTIONS.filter((section) => !section.thirdPartyOnly || isThirdParty).map((section) => (
                 <div key={section.title}>
                   <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-500">
                     <FileText className="mr-1 inline h-3.5 w-3.5" />

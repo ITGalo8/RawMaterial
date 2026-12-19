@@ -1664,7 +1664,20 @@ const ShowPurchaseOrder = () => {
             poSearch(1);
           }}
         >
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,1fr))_minmax(0,0.7fr)_auto] lg:items-end">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,0.7fr)_repeat(4,minmax(0,1fr))_auto] lg:items-end">
+            <div>
+              <label className="label">Type</label>
+              <select
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value)}
+                className="input"
+                name="type"
+              >
+                <option value="">All types</option>
+                <option value="DOMESTIC">DOMESTIC</option>
+                <option value="IMPORT">IMPORT</option>
+              </select>
+            </div>
             <div>
               <label className="label">PO Number</label>
               <div className="relative">
@@ -1722,19 +1735,6 @@ const ShowPurchaseOrder = () => {
                   name="itemName"
                 />
               </div>
-            </div>
-            <div>
-              <label className="label">Type</label>
-              <select
-                value={typeFilter}
-                onChange={(e) => setTypeFilter(e.target.value)}
-                className="input"
-                name="type"
-              >
-                <option value="">All types</option>
-                <option value="DOMESTIC">DOMESTIC</option>
-                <option value="IMPORT">IMPORT</option>
-              </select>
             </div>
             <div className="flex gap-2 sm:col-span-2 lg:col-span-1">
               <button type="submit" disabled={srcBtnDisabled} className="btn-primary flex-1 px-5 lg:flex-none">
