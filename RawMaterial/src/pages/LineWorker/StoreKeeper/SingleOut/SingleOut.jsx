@@ -477,7 +477,7 @@ const SingleOut = () => {
         const formData = new FormData();
         formData.append("file", file); 
 
-        const uploadRes = await Api.post("/common/uploadFile", formData, {
+        const uploadRes = await Api.post("/common/uploadPOFile", formData, {
           headers: {
             "Content-Type": "multipart/form-data",
           },
@@ -492,7 +492,7 @@ const SingleOut = () => {
         const videoForm = new FormData();
         videoForm.append("file", videoFile);
 
-        const videoRes = await Api.post("/common/uploadFile", videoForm, {
+        const videoRes = await Api.post("/common/uploadPOFile", videoForm, {
           headers: {
             "Content-Type": "multipart/form-data",
           },

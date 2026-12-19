@@ -123,7 +123,7 @@ export const uploadFile = async (file) => {
   form.append("file", file);
   const body = await request({
     method: "post",
-    url: "/common/uploadFile",
+    url: "/common/uploadPOFile",
     data: form,
     headers: { "Content-Type": "multipart/form-data" },
   });

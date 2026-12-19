@@ -117,6 +117,7 @@ const ShowPurchaseOrder = () => {
   const [vendor, setVendor] = useState("");
   const [poNumber, setPoNumber] = useState("");
   const [itemNameSearch, setItemNameSearch] = useState("");
+  const [typeFilter, setTypeFilter] = useState(""); // "" (all) | "DOMESTIC" | "IMPORT"
   const [srcBtnDisabled, setSrcBtnDisabled] = useState(false);
   const [poListing, setPoListing] = useState([]);
   const [actionMenu, setActionMenu] = useState(null);
@@ -1369,6 +1370,7 @@ const ShowPurchaseOrder = () => {
     if (vendor) queryParams.push(`vendor=${encodeURIComponent(vendor)}`);
     const itemTerm = itemNameSearch.trim();
     if (itemTerm) queryParams.push(`itemName=${encodeURIComponent(itemTerm)}`);
+    if (typeFilter) queryParams.push(`type=${encodeURIComponent(typeFilter)}`);
 
     queryParams.push(`page=${page}`);
     queryParams.push(`limit=${limit}`);
@@ -1405,7 +1407,7 @@ const ShowPurchaseOrder = () => {
         // Fallback: also filter by item name on the client, in case the
         // backend ignores the itemName param.
         const term = itemTerm.toLowerCase();
-        const finalData = term
+        const byItem = term
           ? mappedData.filter((po) =>
               po.items.some((it) =>
                 [it?.name, it?.itemName, it?.item_name]
@@ -1414,6 +1416,8 @@ const ShowPurchaseOrder = () => {
               ),
             )
           : mappedData;
+        // Same fallback for the type filter
+        const finalData = typeFilter ? byItem.filter((po) => po.type === typeFilter) : byItem;
 
         setPoListing(finalData);
         setTotalItems(response.data.pagination?.total || 0);
@@ -1480,13 +1484,14 @@ const ShowPurchaseOrder = () => {
       selectedOrderDetails.currency === "CNY" ||
       selectedOrderDetails.currency === "AED");
 
-  const hasFilters = poNumber || selectedCompany || vendor || itemNameSearch;
+  const hasFilters = poNumber || selectedCompany || vendor || itemNameSearch || typeFilter;
 
   const clearFilters = () => {
     setPoNumber("");
     setSelectedCompany("");
     setVendor("");
     setItemNameSearch("");
+    setTypeFilter("");
   };
 
   const poAmount = (po) => {
@@ -1516,6 +1521,20 @@ const ShowPurchaseOrder = () => {
     if (po?.grandTotal != null) return formatMoney(po.grandTotal, "INR");
     return "";
   };
+
+  // DOMESTIC / IMPORT chip shown next to the PO number
+  const TypeBadge = ({ type }) =>
+    type === "IMPORT" || type === "DOMESTIC" ? (
+      <span
+        className={`badge whitespace-nowrap text-[10px] ${
+          type === "IMPORT"
+            ? "bg-violet-50 text-violet-700 ring-1 ring-inset ring-violet-600/20"
+            : "bg-ink-100 text-ink-700 ring-1 ring-inset ring-ink-300"
+        }`}
+      >
+        {type}
+      </span>
+    ) : null;
 
   // source_po_id is "available" only when it holds a real value (not null / "" / "null")
   const hasSourcePo = (po) => {
@@ -1645,7 +1664,7 @@ const ShowPurchaseOrder = () => {
             poSearch(1);
           }}
         >
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto] lg:items-end">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,1fr))_minmax(0,0.7fr)_auto] lg:items-end">
             <div>
               <label className="label">PO Number</label>
               <div className="relative">
@@ -1703,6 +1722,19 @@ const ShowPurchaseOrder = () => {
                   name="itemName"
                 />
               </div>
+            </div>
+            <div>
+              <label className="label">Type</label>
+              <select
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value)}
+                className="input"
+                name="type"
+              >
+                <option value="">All types</option>
+                <option value="DOMESTIC">DOMESTIC</option>
+                <option value="IMPORT">IMPORT</option>
+              </select>
             </div>
             <div className="flex gap-2 sm:col-span-2 lg:col-span-1">
               <button type="submit" disabled={srcBtnDisabled} className="btn-primary flex-1 px-5 lg:flex-none">
@@ -1791,7 +1823,10 @@ const ShowPurchaseOrder = () => {
                         <td className="text-xs text-ink-400 tabular-nums">{(currentPage - 1) * itemsPerPage + index + 1}</td>
                         <td>
                           <div className="break-all font-semibold text-ink-950">{po?.poNumber || "N/A"}</div>
-                          <div className="text-xs text-ink-500">{formatDate(po?.poDate)}</div>
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink-500">
+                            {formatDate(po?.poDate)}
+                            <TypeBadge type={po?.type} />
+                          </div>
                         </td>
                         <td className="break-words text-ink-700">{po?.companyName || "N/A"}</td>
                         <td className="break-words font-medium text-ink-900">{po?.vendorName || "N/A"}</td>
@@ -1832,7 +1867,10 @@ const ShowPurchaseOrder = () => {
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <div className="font-bold text-ink-950 break-all">{po?.poNumber || "N/A"}</div>
-                        <div className="text-xs text-ink-500">{formatDate(po?.poDate)}</div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink-500">
+                          {formatDate(po?.poDate)}
+                          <TypeBadge type={po?.type} />
+                        </div>
                       </div>
                       <span className={`badge shrink-0 max-w-[50%] text-right ${getStatusColor(po?.status)}`}>{getStatusLabel(po?.status)}</span>
                     </div>
