@@ -113,6 +113,7 @@ const TransferPurchaseOrder = () => {
   const [companies, setCompanies] = useState([]);
   const [companyId, setCompanyId] = useState("");
   const [vendorId, setVendorId] = useState("");
+  const [poType, setPoType] = useState(""); // "DOMESTIC" | "IMPORT", sent as `type`
   // true when no active vendor has the current company's GST number
   const [vendorMissing, setVendorMissing] = useState(false);
   const vendorName =
@@ -143,6 +144,9 @@ const TransferPurchaseOrder = () => {
           return;
         }
         setOrder(details);
+        // Start with the original PO's type; the user can change it
+        const origType = String(details.type ?? details.poType ?? "").toUpperCase();
+        setPoType(["DOMESTIC", "IMPORT"].includes(origType) ? origType : "");
         // On transfer the PO's current company becomes the vendor of the new PO,
         // and the user picks the company the new PO is raised from.
         const vendorList = vendorRes?.data?.data || [];
@@ -300,11 +304,16 @@ const TransferPurchaseOrder = () => {
       alert("Please select a warehouse");
       return;
     }
+    if (!poType) {
+      alert("Please select a PO type (DOMESTIC or IMPORT)");
+      return;
+    }
 
     const payload = {
       companyId,
       vendorId,
       gstType: order.gstType,
+      type: poType,
       currency: order.currency || "INR",
       exchangeRate: order.exchangeRate || "1",
       paymentTerms: order.paymentTerms || "",
@@ -515,6 +524,22 @@ const TransferPurchaseOrder = () => {
             )}
 
             <ReadOnly label="GST Type" value={GST_LABELS[order.gstType] || order.gstType} />
+            <Field
+              label="PO Type"
+              required
+              hint={order.type || order.poType ? `Original: ${String(order.type ?? order.poType).toUpperCase()}` : undefined}
+            >
+              <select
+                value={poType}
+                onChange={(e) => setPoType(e.target.value)}
+                disabled={submitting}
+                className="input"
+              >
+                <option value="">Select PO type</option>
+                <option value="DOMESTIC">DOMESTIC</option>
+                <option value="IMPORT">IMPORT</option>
+              </select>
+            </Field>
             <ReadOnly label="Currency" value={currency} />
             <ReadOnly
               label={`Exchange Rate${currency !== "INR" ? ` (1 ${currency} = ? INR)` : ""}`}
@@ -720,7 +745,7 @@ const TransferPurchaseOrder = () => {
             <button type="button" onClick={() => navigate(-1)} className="btn-outline h-11 px-5">
               Cancel
             </button>
-            <button type="submit" disabled={submitting || !companyId || !vendorId || !warehouseId} className="btn-primary h-11 shrink-0 px-6">
+            <button type="submit" disabled={submitting || !companyId || !vendorId || !warehouseId || !poType} className="btn-primary h-11 shrink-0 px-6">
               <ArrowLeftRight className="h-4 w-4" />
               Transfer Po
             </button>
