@@ -29,20 +29,6 @@ const getBoeNumbers = (po) => {
   return [...new Set(po.importDetails.map((r) => String(r?.boe_no ?? "").trim()).filter(Boolean))];
 };
 
-// "BOE: 5464…" line under the PO number of an Import PO
-const PoBoeLine = ({ po }) => {
-  const type = String(po?.type ?? po?.poType ?? "").trim().toUpperCase();
-  if (type !== "IMPORT") return null;
-  const boes = getBoeNumbers(po);
-  return boes.length ? (
-    <div className="mt-0.5 break-all text-xs font-medium text-purple-800" title={boes.join(", ")}>
-      BOE: {boes.join(", ")}
-    </div>
-  ) : (
-    <div className="mt-0.5 text-xs italic text-ink-400">BOE: not added yet</div>
-  );
-};
-
 const STATUS_TABS = [
   { key: "all", label: "All" },
   { key: "Draft", label: "Draft" },
@@ -414,7 +400,11 @@ const PoStockReceiving = () => {
                 <input
                   type="text"
                   className="input pl-9"
-                  placeholder="PO number, vendor, company or item…"
+                  placeholder={
+                    searchFilter === "boe"
+                      ? "Search by BOE number…"
+                      : "PO number, BOE number, vendor, company or item…"
+                  }
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                 />
@@ -570,7 +560,6 @@ const PoStockReceiving = () => {
                                 <span className="break-all font-semibold text-ink-950">{po.poNumber}</span>
                                 <PoTypeBadge po={po} />
                               </div>
-                              <PoBoeLine po={po} />
                               <div className="text-xs text-ink-500">{po.items?.length ?? 0} item(s)</div>
                             </td>
                             <td className="break-words font-medium text-ink-900">
@@ -622,7 +611,6 @@ const PoStockReceiving = () => {
                           <span className="break-all font-bold text-ink-950">{po.poNumber}</span>
                           <PoTypeBadge po={po} />
                         </div>
-                        <PoBoeLine po={po} />
                         <div className="text-xs text-ink-500">{po.items?.length ?? 0} item(s)</div>
                       </div>
 
