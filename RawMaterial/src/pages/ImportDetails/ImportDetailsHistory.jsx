@@ -148,7 +148,7 @@ const COLUMNS = [
 const TOTAL_COLUMNS = COLUMNS.length + 3;
 
 // ---------- One bill of entry: a table row, plus a details row when opened ----------
-const RecordRow = ({ record, index, expanded, onToggle, selected, onSelect }) => {
+const RecordRow = ({ record, index, expanded, onToggle, selected, onSelect, detailWidth }) => {
   const containers = recordContainers(record);
   const docKeys = recordDocKeys(record);
   const docCount = docKeys.filter((k) => record[k]).length;
@@ -194,8 +194,11 @@ const RecordRow = ({ record, index, expanded, onToggle, selected, onSelect }) =>
       {expanded && (
         <tr>
           <td colSpan={TOTAL_COLUMNS} className="border-t border-ink-100 bg-ink-50/60 p-0">
-            {/* Sticky so the details stay in view while the wide table is scrolled sideways */}
-            <div className="sticky left-0 max-w-[calc(100vw-3rem)] space-y-4 px-4 py-4 lg:max-w-[1340px]">
+            {/* Pinned to the visible width of the table area, so the details never scroll sideways */}
+            <div
+              className="sticky left-0 box-border space-y-4 px-4 py-4"
+              style={detailWidth ? { width: detailWidth } : undefined}
+            >
               <div className="grid gap-4 lg:grid-cols-3">
                 {/* Commodity description */}
                 <div className="rounded-lg border border-ink-200 bg-white p-3">
@@ -291,6 +294,18 @@ const ImportDetailsHistory = () => {
   const [selectedId, setSelectedId] = useState(null);
   const [expanded, setExpanded] = useState({}); // record id -> open
   const [reloadKey, setReloadKey] = useState(0);
+
+  // Visible width of the scrolling table area; the opened details panel takes exactly this width
+  const [tableScrollEl, setTableScrollEl] = useState(null);
+  const [detailWidth, setDetailWidth] = useState(0);
+  useEffect(() => {
+    if (!tableScrollEl) return undefined;
+    const update = () => setDetailWidth(tableScrollEl.clientWidth);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(tableScrollEl);
+    return () => observer.disconnect();
+  }, [tableScrollEl]);
 
   useEffect(() => {
     let cancelled = false;
@@ -405,7 +420,7 @@ const ImportDetailsHistory = () => {
           </div>
         ) : (
           <div className="card overflow-hidden">
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" ref={setTableScrollEl}>
               <table className="w-full text-sm">
                 <thead className="bg-ink-950 text-left text-[11px] font-semibold uppercase tracking-wider text-brand-400">
                   <tr>
@@ -429,6 +444,7 @@ const ImportDetailsHistory = () => {
                       onToggle={() => setExpanded((prev) => ({ ...prev, [record.id]: !prev[record.id] }))}
                       selected={String(record.id) === String(selectedId)}
                       onSelect={() => setSelectedId(record.id)}
+                      detailWidth={detailWidth}
                     />
                   ))}
                 </tbody>

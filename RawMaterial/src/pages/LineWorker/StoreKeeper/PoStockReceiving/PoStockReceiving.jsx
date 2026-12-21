@@ -22,6 +22,13 @@ const PoTypeBadge = ({ po }) => {
   return <span className={type === "IMPORT" ? "badge-purple" : "badge-gray"}>{type}</span>;
 };
 
+// BOE numbers saved in an Import PO's import details (unique, in saved order)
+const getBoeNumbers = (po) => {
+  const type = String(po?.type ?? po?.poType ?? "").trim().toUpperCase();
+  if (type !== "IMPORT" || !Array.isArray(po?.importDetails)) return [];
+  return [...new Set(po.importDetails.map((r) => String(r?.boe_no ?? "").trim()).filter(Boolean))];
+};
+
 const STATUS_TABS = [
   { key: "all", label: "All" },
   { key: "Draft", label: "Draft" },
@@ -152,6 +159,8 @@ const PoStockReceiving = () => {
       switch (searchFilter) {
         case "poNumber":
           return toText(po.poNumber).includes(term);
+        case "boe":
+          return getBoeNumbers(po).some((boe) => toText(boe).includes(term));
         case "company":
           return toText(po.companyName).includes(term);
         case "vendor":
@@ -168,6 +177,7 @@ const PoStockReceiving = () => {
         default:
           return (
             toText(po.poNumber).includes(term) ||
+            getBoeNumbers(po).some((boe) => toText(boe).includes(term)) ||
             toText(po.companyName).includes(term) ||
             toText(po.vendorName).includes(term) ||
             toText(po.status).includes(term) ||
@@ -390,7 +400,11 @@ const PoStockReceiving = () => {
                 <input
                   type="text"
                   className="input pl-9"
-                  placeholder="PO number, vendor, company or item…"
+                  placeholder={
+                    searchFilter === "boe"
+                      ? "Search by BOE number…"
+                      : "PO number, BOE number, vendor, company or item…"
+                  }
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                 />
@@ -401,6 +415,7 @@ const PoStockReceiving = () => {
               <select className="input" value={searchFilter} onChange={(e) => setSearchFilter(e.target.value)}>
                 <option value="all">All fields</option>
                 <option value="poNumber">PO Number</option>
+                <option value="boe">BOE No</option>
                 <option value="company">Company</option>
                 <option value="vendor">Vendor</option>
                 <option value="item">Item / Model / HSN</option>

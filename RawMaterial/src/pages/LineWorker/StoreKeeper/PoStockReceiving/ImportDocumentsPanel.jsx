@@ -7,6 +7,7 @@ import {
   FileText,
   FileX2,
   Package,
+  Search,
   Ship,
 } from "lucide-react";
 import { toFileUrl } from "../../../Contractor/helpers";
@@ -280,26 +281,12 @@ const BoeBlock = ({ record, index, open, onToggle }) => {
   );
 };
 
-// Read-only import documents of an Import PO, one block per bill of entry (BOE).
-// records: the PO's importDetails array from getPendingPOsForReceiving.
-const ImportDocumentsPanel = ({ records }) => {
-  const list = (Array.isArray(records) ? records : []).filter(Boolean);
-  // The first BOE starts open; others open on click
-  const [openIds, setOpenIds] = useState(() =>
-    list[0] ? { [list[0].id ?? 0]: true } : {},
-  );
-  const toggle = (key) =>
-    setOpenIds((prev) => ({ ...prev, [key]: !prev[key] }));
-
-  const totals = list.reduce(
-    (acc, r) => {
-      const info = recordInfo(r);
-      acc.uploaded += info.uploaded;
-      acc.total += info.total;
-      return acc;
-    },
-    { uploaded: 0, total: 0 },
-  );
+// Read-only import documents of the bill of entry (BOE) the user typed on the receiving page.
+// record: the PO's importDetails entry whose boe_no matches the typed BOE (null when none matches)
+// boeNo:  the typed BOE number ("" when nothing is typed yet)
+const ImportDocumentsPanel = ({ record, boeNo }) => {
+  const [open, setOpen] = useState(true);
+  const info = record ? recordInfo(record) : null;
 
   return (
     <div className="card overflow-hidden">
@@ -313,52 +300,54 @@ const ImportDocumentsPanel = ({ records }) => {
               Import Documents
             </h3>
             <p className="text-xs text-ink-500">
-              Customs and shipping papers saved by Purchase · view only
+              Documents of the BOE number entered above · view only
             </p>
           </div>
         </div>
-        {list.length > 0 && (
-          <div className="flex flex-wrap gap-2">
-            <span className="badge-dark">
-              {list.length} BOE{list.length !== 1 ? "s" : ""}
-            </span>
-            <span
-              className={
-                totals.uploaded === totals.total
-                  ? "badge-green"
-                  : "badge-yellow"
-              }
-            >
-              {totals.uploaded}/{totals.total} documents
-            </span>
-          </div>
+        {info && (
+          <span
+            className={
+              info.uploaded === info.total ? "badge-green" : "badge-yellow"
+            }
+          >
+            {info.uploaded}/{info.total} documents
+          </span>
         )}
       </div>
 
-      <div className="space-y-3 p-4 sm:p-5">
-        {list.length === 0 ? (
-          <div className="flex flex-col items-center rounded-xl border border-dashed border-ink-300 px-4 py-10 text-center">
-            <FileX2 className="mb-2 h-8 w-8 text-ink-300" />
-            <p className="text-sm font-semibold text-ink-800">
-              No import documents yet
-            </p>
-            <p className="text-xs text-ink-500">
-              Purchase has not saved import details for this PO.
-            </p>
-          </div>
+      <div className="p-4 sm:p-5">
+        {record ? (
+          <BoeBlock
+            record={record}
+            index={0}
+            open={open}
+            onToggle={() => setOpen((o) => !o)}
+          />
         ) : (
-          list.map((record, i) => {
-            const key = record.id ?? i;
-            return (
-              <BoeBlock
-                key={key}
-                record={record}
-                index={i}
-                open={!!openIds[key]}
-                onToggle={() => toggle(key)}
-              />
-            );
-          })
+          <div className="flex flex-col items-center rounded-xl border border-dashed border-ink-300 px-4 py-10 text-center">
+            {boeNo ? (
+              <>
+                <FileX2 className="mb-2 h-8 w-8 text-red-500" />
+                <p className="text-sm font-semibold text-red-700">
+                  BOE No details not found for {boeNo}
+                </p>
+                <p className="text-xs text-ink-600">
+                  Please enter the correct BOE No, otherwise please contact Head
+                  Office.
+                </p>
+              </>
+            ) : (
+              <>
+                <Search className="mb-2 h-8 w-8 text-ink-300" />
+                <p className="text-sm font-semibold text-ink-800">
+                  Enter the BOE number
+                </p>
+                <p className="text-xs text-ink-500">
+                  Its import documents will show here.
+                </p>
+              </>
+            )}
+          </div>
         )}
       </div>
     </div>
