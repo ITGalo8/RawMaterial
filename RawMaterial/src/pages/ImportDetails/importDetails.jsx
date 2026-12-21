@@ -1,31 +1,49 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, FileText, Loader2, Paperclip, Plus, Upload, X } from "lucide-react";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  ChevronRight,
+  ExternalLink,
+  FileText,
+  Loader2,
+  Pencil,
+  Plus,
+  Search,
+  Upload,
+  X,
+} from "lucide-react";
 import Api from "../../auth/Api";
+import { toFileUrl } from "../Contractor/helpers";
+import { formatInr, formatInrShort, isAmountKind } from "./amount";
 
-// Saves an import detail record as multipart.
-// Opened from an Import PO (/import-details/:poId): every save sends purchase_order_id,
-// and GET /purchase/import-details/:poId loads what that PO already has.
-// Opened from the sidebar (/import-details): a standalone entry with no PO.
-// The first save creates the record; later saves send its `id` so the same record is updated.
-const IMPORT_DETAILS_URL = "/purchase/import-details";
+// PO import details API (frontend guide, Dec 19 2026):
+// 1. POST /common/uploadFile (multipart, field "file") -> data.fileUrl
+// 2. POST /v2/purchase/purchase-orders/import-details (JSON) with each fileUrl in its *_doc field.
+// A PO can have several records, one per bill of entry; boe_no is unique across all records.
+const UPLOAD_URL = "/common/uploadFile";
+const SAVE_URL = "/v2/purchase/purchase-orders/import-details";
 
 const MAX_FILE_MB = 10;
+const MAX_CONTAINERS = 100;
 const ACCEPT = ".pdf,.jpg,.jpeg,.png,.webp";
+const REQUIRED_FIELDS = new Set(["boe_no"]);
 
-// Documents, keyed by their column in po_import_detail
+// Document fields, grouped as in the API guide. Names are spelled exactly as the API expects.
 const DOC_SECTIONS = [
   {
-    title: "Shipping documents",
+    title: "Shipping",
     docs: [
       ["commercial_invoice_doc", "Commercial Invoice"],
+      ["country_origin_doc", "Country of Origin"],
       ["packeging_list_doc", "Packing List"],
       ["house_bill_of_loading", "House Bill of Lading"],
       ["malter_bill_of_loading", "Master Bill of Lading"],
     ],
   },
   {
-    title: "HSS documents",
+    title: "HSS (third party)",
+    thirdPartyOnly: true, // shown only for a Third Party Import
     docs: [
       ["hss_aggrement_doc", "HSS Agreement"],
       ["hss_invoice_doc", "HSS Invoice"],
@@ -33,17 +51,17 @@ const DOC_SECTIONS = [
     ],
   },
   {
-    title: "Certificates & letters",
+    title: "MOOWR",
     docs: [
       ["space_cert_doc", "Space Certificate"],
       ["authority_letter_doc", "Authority Letter"],
       ["re_letter_doc", "RE Letter"],
-      ["transit_insurance_doc", "Transit Insurance"],
     ],
   },
   {
-    title: "Customs clearance & dispatch",
+    title: "Clearance and transport",
     docs: [
+      ["transit_insurance_doc", "Transit Insurance"],
       ["out_of_charge_copy_doc", "Out of Charge Copy"],
       ["e_gate_pass_doc", "E-Gate Pass"],
       ["custome_permission_doc", "Customs Permission"],
@@ -54,14 +72,28 @@ const DOC_SECTIONS = [
   },
 ];
 const DOC_KEYS = DOC_SECTIONS.flatMap((s) => s.docs.map(([key]) => key));
+const THIRD_PARTY_DOC_KEYS = DOC_SECTIONS.filter((s) => s.thirdPartyOnly).flatMap((s) => s.docs.map(([key]) => key));
 
-// Text / number / date fields: [key, label, kind]
+// Import type picked on the form. It decides whether the HSS (third party) documents apply.
+const IMPORT_TYPES = [
+  ["DIRECT", "Direct Import", "Goods imported directly by us"],
+  ["THIRD_PARTY", "Third Party Import", "Imported through a third party (HSS); needs the HSS documents"],
+];
+
+// Data fields: [key, label, kind]. kind: text | date (ISO yyyy-mm-dd) | int | decimal | textarea
 const FIELD_SECTIONS = [
+  {
+    title: "Bill of entry",
+    fields: [
+      ["boe_no", "BOE No (Bill of Entry)", "text"],
+      ["boe_date", "BOE Date", "date"],
+    ],
+  },
   {
     title: "Commercial invoice",
     fields: [
       ["commercial_invoice_no", "Commercial Invoice No", "text"],
-      ["commercial_invoice_date", "Commercial Invoice Date", "datetime"],
+      ["commercial_invoice_date", "Commercial Invoice Date", "date"],
       ["quantity", "Quantity", "int"],
       ["unit", "Unit", "text"],
       ["commodity_discription", "Commodity Description", "textarea"],
@@ -70,18 +102,16 @@ const FIELD_SECTIONS = [
   {
     title: "Bills of lading",
     fields: [
-      ["hbc_no", "HBL No", "text"],
-      ["hbc_date", "HBL Date", "datetime"],
-      ["mbc_no", "MBL No", "text"],
-      ["mbc_date", "MBL Date", "datetime"],
+      ["hbl_no", "HBL No (House Bill of Lading)", "text"],
+      ["hbl_date", "HBL Date", "date"],
+      ["mbl_no", "MBL No (Master Bill of Lading)", "text"],
+      ["mbl_date", "MBL Date", "date"],
     ],
   },
   {
-    title: "Bill of entry & duties",
+    title: "Duties",
     fields: [
-      ["boe_no", "BOE No", "text"],
-      ["boe_date", "BOE Date", "datetime"],
-      ["ass_value", "Assessable Value", "text"],
+      ["ass_value", "Assessable Value", "money"], // an amount, but the API keeps it as a string
       ["bcd_amount", "BCD Amount", "decimal"],
       ["gst_amount", "GST Amount", "decimal"],
       ["sws_amount", "SWS Amount", "decimal"],
@@ -90,68 +120,113 @@ const FIELD_SECTIONS = [
   },
 ];
 const FIELDS = FIELD_SECTIONS.flatMap((s) => s.fields);
+const FIELD_KEYS = new Set(FIELDS.map(([key]) => key));
 const EMPTY_VALUES = Object.fromEntries(FIELDS.map(([key]) => [key, ""]));
 
-// DateTime from the API -> local "yyyy-MM-ddTHH:mm" for <input type="datetime-local">
-const toDateTimeInput = (v) => {
-  if (!v) return "";
-  const d = new Date(v);
-  if (isNaN(d.getTime())) return "";
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const apiMessage = (error, fallback) => error?.response?.data?.message || fallback;
+
+// Saved record (API shape) -> form state
+const recordToForm = (record) => ({
+  values: Object.fromEntries(
+    FIELDS.map(([key, , kind]) => {
+      const v = record?.[key];
+      if (v === null || v === undefined) return [key, ""];
+      // Dates may come back as full ISO date-times; the date input needs yyyy-mm-dd
+      return [key, kind === "date" ? String(v).slice(0, 10) : String(v)];
+    }),
+  ),
+  docs: Object.fromEntries(DOC_KEYS.filter((k) => record?.[k]).map((k) => [k, record[k]])),
+  containers: Array.isArray(record?.container_details)
+    ? record.container_details.map((c) => ({
+        container_no: String(c?.container_no ?? ""),
+        seal_no: String(c?.seal_no ?? ""),
+      }))
+    : [],
+});
+
+// Form state -> every API field. Empty values are null (that clears a field on update).
+const formToApi = ({ values, docs, containers }) => {
+  const out = {};
+  FIELDS.forEach(([key, , kind]) => {
+    const v = String(values[key] ?? "").trim();
+    if (v === "") out[key] = null;
+    else if (kind === "int") out[key] = parseInt(v, 10);
+    else if (kind === "decimal") out[key] = Math.round(parseFloat(v) * 100) / 100;
+    else out[key] = v; // text, money (sent as a plain number string) and dates already as ISO yyyy-mm-dd
+  });
+  DOC_KEYS.forEach((key) => {
+    out[key] = docs[key] || null; // the fileUrl path from the upload API, never a file
+  });
+  out.container_details = containers.map((r) => ({
+    container_no: String(r.container_no).trim(),
+    seal_no: String(r.seal_no).trim(),
+  }));
+  return out;
 };
 
-// Picked local date-time -> ISO string the DateTime column accepts
-const toIsoDateTime = (v) => {
-  const d = new Date(v);
-  return isNaN(d.getTime()) ? "" : d.toISOString();
+// Insert: a field left out is not saved, so empty fields are not sent
+const buildCreateBody = (poId, form) => {
+  const body = { purchase_order_id: poId };
+  Object.entries(formToApi(form)).forEach(([key, value]) => {
+    if (key === "container_details" ? value.length : value !== null) body[key] = value;
+  });
+  return body;
 };
 
-const fileNameFromUrl = (url) => {
-  try {
-    return decodeURIComponent(String(url).split("?")[0].split("/").pop()) || "Current file";
-  } catch {
-    return "Current file";
-  }
+// Update: only the fields that differ from the saved record. A field left out is kept as saved;
+// null clears it; container_details is replaced as a whole, so it is sent whole when it changed.
+const buildUpdateBody = (savedRecord, form) => {
+  const saved = formToApi(recordToForm(savedRecord));
+  const current = formToApi(form);
+  const body = {};
+  Object.keys(current).forEach((key) => {
+    if (JSON.stringify(current[key]) !== JSON.stringify(saved[key])) body[key] = current[key];
+  });
+  return body;
 };
 
-const DocSlot = ({ label, file, savedUrl, error, uploading, onPick, onClear, onUpload }) => {
+const sameId = (a, b) => a != null && b != null && String(a) === String(b);
+
+// ---------- Document slot: uploads the file as soon as it is picked ----------
+const DocSlot = ({ label, path, uploading, error, disabled, onPick, onRemove }) => {
   const inputRef = useRef(null);
+  const url = toFileUrl(path);
   return (
-    <div className={`rounded-lg border p-3 ${error ? "border-red-300 bg-red-50" : "border-ink-200 bg-white"}`}>
+    <div
+      className={`rounded-lg border p-3 ${
+        error ? "border-red-300 bg-red-50" : path ? "border-green-200 bg-green-50/40" : "border-ink-200 bg-white"
+      }`}
+    >
       <p className="text-sm font-semibold text-ink-900">{label}</p>
 
-      {file ? (
-        <div className="mt-2 flex items-center gap-2 rounded-md bg-brand-50 px-2 py-1.5 text-xs">
-          <Paperclip className="h-3.5 w-3.5 shrink-0 text-ink-500" />
-          <span className="min-w-0 flex-1 truncate font-medium text-ink-900" title={file.name}>
-            {file.name}
-          </span>
-          <button
-            type="button"
-            onClick={onClear}
-            disabled={uploading}
-            className="rounded p-0.5 text-ink-500 hover:bg-ink-200 hover:text-ink-900 disabled:opacity-40"
-            aria-label={`Remove ${label} file`}
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      ) : savedUrl === true ? (
-        <p className="mt-2 flex items-center gap-2 rounded-md bg-green-50 px-2 py-1.5 text-xs font-medium text-green-800">
-          <FileText className="h-3.5 w-3.5 shrink-0" /> Uploaded
+      {uploading ? (
+        <p className="mt-2 flex items-center gap-2 text-xs text-ink-600">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" /> Uploading…
         </p>
-      ) : savedUrl ? (
-        <a
-          href={savedUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="mt-2 flex items-center gap-2 rounded-md bg-green-50 px-2 py-1.5 text-xs font-medium text-green-800 hover:underline"
-          title={fileNameFromUrl(savedUrl)}
-        >
-          <FileText className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">Uploaded · view</span>
-        </a>
+      ) : path ? (
+        <div className="mt-2 flex items-center gap-2 rounded-md bg-green-50 px-2 py-1.5 text-xs">
+          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-green-600" />
+          <a
+            href={url || undefined}
+            target="_blank"
+            rel="noreferrer"
+            className="min-w-0 flex-1 truncate font-medium text-green-800 hover:underline"
+            title={path}
+          >
+            Uploaded · view <ExternalLink className="inline h-3 w-3" />
+          </a>
+          {!disabled && (
+            <button
+              type="button"
+              onClick={onRemove}
+              className="rounded p-0.5 text-ink-500 hover:bg-ink-200 hover:text-ink-900"
+              aria-label={`Remove ${label}`}
+              title="Remove"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
       ) : (
         <p className="mt-2 text-xs text-ink-400">No file</p>
       )}
@@ -162,328 +237,703 @@ const DocSlot = ({ label, file, savedUrl, error, uploading, onPick, onClear, onU
         accept={ACCEPT}
         className="hidden"
         onChange={(e) => {
-          onPick(e.target.files?.[0] || null);
+          const file = e.target.files?.[0];
           e.target.value = "";
+          if (file) onPick(file);
         }}
       />
-      <div className="mt-2 flex gap-2">
+      {!disabled && (
         <button
           type="button"
           onClick={() => inputRef.current?.click()}
           disabled={uploading}
-          className="btn-outline flex-1 py-1.5 text-xs"
+          className={`${path ? "btn-outline" : "btn-primary"} mt-2 w-full py-1.5 text-xs`}
         >
-          <Paperclip className="h-3.5 w-3.5" /> {file ? "Change" : savedUrl ? "Replace" : "Choose file"}
+          <Upload className="h-3.5 w-3.5" /> {path ? "Replace" : "Upload"}
         </button>
-        {/* Uploads just this document, straight away */}
-        <button
-          type="button"
-          onClick={onUpload}
-          disabled={!file || uploading}
-          title={file ? `Upload ${label}` : "Choose a file first"}
-          className="btn-primary flex-1 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
-          {uploading ? "Uploading…" : "Upload"}
-        </button>
-      </div>
+      )}
       {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
     </div>
   );
 };
 
-const ImportDetails = () => {
-  const { poId } = useParams();
-  const { state } = useLocation();
+// ---------- Sidebar entry: pick an Import PO first ----------
+const ImportPoPicker = () => {
+  const navigate = useNavigate();
+  const [poNumber, setPoNumber] = useState("");
+  const [pos, setPos] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  const search = async (term = "") => {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams({ page: "1", limit: "50", type: "IMPORT" });
+      if (term.trim()) params.set("poNumber", term.trim());
+      const res = await Api.get(`/purchase/purchase-orders/show?${params}`);
+      const list = (res?.data?.data || []).map((po) => ({
+        id: po.id,
+        poNumber: po.poNumber,
+        poDate: po.poDate,
+        vendorName: po.vendorName,
+        companyName: po.companyName,
+        status: po.status,
+        type: String(po.type ?? po.poType ?? "").toUpperCase(),
+      }));
+      // Keep only Import POs, in case the API ignores the type filter
+      setPos(list.filter((po) => po.type === "IMPORT"));
+    } catch (error) {
+      console.error("Error fetching import POs:", error);
+      setPos([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    search();
+  }, []);
+
+  return (
+    <div className="p-4 sm:p-6">
+      <div className="mx-auto max-w-[1100px] space-y-5">
+        <div>
+          <h1 className="text-lg font-bold text-ink-950 sm:text-xl">Import Details</h1>
+          <p className="text-xs text-ink-500">Choose an Import purchase order to add its import details.</p>
+        </div>
+
+        <form
+          className="card flex gap-2 p-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            search(poNumber);
+          }}
+        >
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
+            <input
+              value={poNumber}
+              onChange={(e) => setPoNumber(e.target.value)}
+              placeholder="Search by PO number"
+              className="input pl-9"
+            />
+          </div>
+          <button type="submit" className="btn-primary" disabled={loading}>
+            Search
+          </button>
+        </form>
+
+        <div className="card divide-y divide-ink-100">
+          {loading ? (
+            <div className="flex items-center justify-center gap-2 py-12 text-sm text-ink-500">
+              <Loader2 className="h-4 w-4 animate-spin" /> Loading import POs…
+            </div>
+          ) : pos.length === 0 ? (
+            <div className="py-12 text-center text-sm text-ink-500">No Import purchase orders found.</div>
+          ) : (
+            pos.map((po) => (
+              <button
+                key={po.id}
+                type="button"
+                onClick={() => navigate(`/import-details/${po.id}`, { state: { poNumber: po.poNumber } })}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-brand-50"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold text-ink-950">{po.poNumber || "N/A"}</p>
+                  <p className="truncate text-xs text-ink-500">
+                    {po.vendorName || "—"}
+                    {po.companyName && <> · {po.companyName}</>}
+                    {po.poDate && <> · {new Date(po.poDate).toLocaleDateString("en-IN")}</>}
+                  </p>
+                </div>
+                {po.status && <span className="badge bg-ink-100 text-ink-700">{po.status}</span>}
+                <ChevronRight className="h-4 w-4 shrink-0 text-ink-400" />
+              </button>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ---------- Import details form for one PO ----------
+const ImportDetailsForm = ({ poId }) => {
+  const { state, pathname } = useLocation();
+  const isEditRoute = /\/edit\/?$/.test(pathname);
   const navigate = useNavigate();
   const poNumber = state?.poNumber;
 
-  const [recordId, setRecordId] = useState(null); // set after the first save
-  const [loading, setLoading] = useState(!!poId);
   const [values, setValues] = useState(EMPTY_VALUES);
-  const [files, setFiles] = useState({}); // newly picked files, by doc key
-  const [savedDocs, setSavedDocs] = useState({}); // URLs already on the server, by doc key
-  const [fileErrors, setFileErrors] = useState({});
-  const [fieldErrors, setFieldErrors] = useState({});
+  const [docs, setDocs] = useState({}); // doc key -> fileUrl path from the upload API
+  const [uploading, setUploading] = useState({}); // doc key -> true while uploading
+  const [docErrors, setDocErrors] = useState({});
+  const [containers, setContainers] = useState([]); // [{ container_no, seal_no }]
+  const [containerCount, setContainerCount] = useState(""); // the "Number of containers" box (text so it can be cleared)
+  const [importType, setImportType] = useState("DIRECT"); // "DIRECT" | "THIRD_PARTY"
+  const isThirdParty = importType === "THIRD_PARTY";
+  // HSS documents count only for a Third Party Import
+  const activeDocs = isThirdParty
+    ? docs
+    : Object.fromEntries(Object.entries(docs).filter(([k]) => !THIRD_PARTY_DOC_KEYS.includes(k)));
+  const [fieldErrors, setFieldErrors] = useState({}); // field -> message (client or API)
+  const [focusedAmount, setFocusedAmount] = useState(null); // amount box being typed in shows the plain number
+  const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [uploadingKey, setUploadingKey] = useState({}); // doc key -> true while it uploads
+  const savingRef = useRef(false); // blocks a double click before the saving state re-renders
+  const [savedRecords, setSavedRecords] = useState([]); // full records saved on this page, newest first
+  const [editingRecord, setEditingRecord] = useState(null); // record open for update (has id); null = new BOE
+  const [notice, setNotice] = useState(""); // short success / info message
 
-  // Keep the record's id from the API so the next save / upload updates the same record
-  const rememberRecord = (data) => {
-    if (data?.id) setRecordId(data.id);
-    if (data) {
-      setSavedDocs((prev) => ({
-        ...prev,
-        ...Object.fromEntries(DOC_KEYS.filter((k) => data[k]).map((k) => [k, data[k]])),
-      }));
-    }
-  };
+  const anyUploading = Object.values(uploading).some(Boolean);
 
-  // Opened for a PO: load its saved import details, if any (404 = none yet)
-  useEffect(() => {
-    if (!poId) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        setLoading(true);
-        const res = await Api.get(`${IMPORT_DETAILS_URL}/${poId}`);
-        const data = res?.data?.data;
-        if (cancelled || !data) return;
-        setValues(
-          Object.fromEntries(
-            FIELDS.map(([key, , kind]) => {
-              const v = data[key];
-              if (v === null || v === undefined) return [key, ""];
-              return [key, kind === "datetime" ? toDateTimeInput(v) : String(v)];
-            }),
-          ),
-        );
-        rememberRecord(data);
-      } catch (error) {
-        if (error?.response?.status !== 404) console.error("Error loading import details:", error);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [poId]);
-
-  const resetForm = () => {
-    setRecordId(null);
-    setValues(EMPTY_VALUES);
-    setFiles({});
-    setSavedDocs({});
-    setFileErrors({});
-    setFieldErrors({});
-  };
+  const clearFieldError = (key) =>
+    setFieldErrors((prev) => (prev[key] ? { ...prev, [key]: "" } : prev));
 
   const setValue = (key, kind) => (e) => {
-    const v = e.target.value;
+    let v = e.target.value;
+    // Amounts: keep the plain number; a pasted "₹ 3,45,423.00" is accepted
+    if (isAmountKind(kind)) v = v.replace(/[₹,\s]/g, "");
     if (kind === "int" && !/^\d*$/.test(v)) return;
-    if (kind === "decimal" && !/^\d*\.?\d{0,2}$/.test(v)) return;
+    if (isAmountKind(kind) && !/^\d*\.?\d{0,2}$/.test(v)) return;
     setValues((prev) => ({ ...prev, [key]: v }));
-    setFieldErrors((prev) => (prev[key] ? { ...prev, [key]: "" } : prev));
+    clearFieldError(key);
   };
 
-  const pickFile = (key) => (file) => {
-    if (!file) return;
+  // Step 1: upload right away and keep the returned path
+  const uploadDoc = (key) => async (file) => {
     if (file.size > MAX_FILE_MB * 1024 * 1024) {
-      setFileErrors((prev) => ({ ...prev, [key]: `File must be under ${MAX_FILE_MB} MB` }));
+      setDocErrors((prev) => ({ ...prev, [key]: `File must be under ${MAX_FILE_MB} MB` }));
       return;
     }
     if (!/\.(pdf|jpe?g|png|webp)$/i.test(file.name)) {
-      setFileErrors((prev) => ({ ...prev, [key]: "Only PDF or image files" }));
+      setDocErrors((prev) => ({ ...prev, [key]: "Only PDF or image files" }));
       return;
     }
-    setFiles((prev) => ({ ...prev, [key]: file }));
-    setFileErrors((prev) => ({ ...prev, [key]: "" }));
+    setUploading((prev) => ({ ...prev, [key]: true }));
+    setDocErrors((prev) => ({ ...prev, [key]: "" }));
+    clearFieldError(key);
+    try {
+      const form = new FormData();
+      form.append("file", file); // field name must be "file"
+      const res = await Api.post(UPLOAD_URL, form);
+      const path = res?.data?.data?.fileUrl;
+      if (!path) throw new Error("No file path returned");
+      setDocs((prev) => ({ ...prev, [key]: path }));
+    } catch (error) {
+      console.error(`Error uploading ${key}:`, error);
+      setDocErrors((prev) => ({ ...prev, [key]: apiMessage(error, "Upload failed. Try again.") }));
+    } finally {
+      setUploading((prev) => ({ ...prev, [key]: false }));
+    }
   };
 
-  const clearFile = (key) => () =>
-    setFiles((prev) => {
+  const removeDoc = (key) => () =>
+    setDocs((prev) => {
       const next = { ...prev };
       delete next[key];
       return next;
     });
 
-  const validate = () => {
-    const errs = {};
-    if (values.quantity !== "" && !(Number(values.quantity) >= 0)) errs.quantity = "Enter a whole number";
-    ["bcd_amount", "gst_amount", "sws_amount"].forEach((k) => {
-      if (values[k] !== "" && isNaN(Number(values[k]))) errs[k] = "Enter an amount";
-    });
-    setFieldErrors(errs);
-    return Object.keys(errs).length === 0;
+  // Container rows: the count box decides how many containers there are.
+  // Growing keeps what was typed; shrinking drops the last ones.
+  const changeContainerCount = (e) => {
+    const raw = e.target.value;
+    if (!/^\d*$/.test(raw)) return;
+    const n = Math.min(Number(raw || 0), MAX_CONTAINERS);
+    setContainerCount(raw === "" ? "" : String(n));
+    setContainers((prev) =>
+      n <= prev.length
+        ? prev.slice(0, n)
+        : [...prev, ...Array.from({ length: n - prev.length }, () => ({ container_no: "", seal_no: "" }))],
+    );
+    clearFieldError("container_details");
+  };
+  const updateContainer = (index, key, value) => {
+    setContainers((prev) => prev.map((row, i) => (i === index ? { ...row, [key]: value } : row)));
+    clearFieldError("container_details");
   };
 
-  // Upload one document on its own (same endpoint, only this file is sent)
-  const uploadDoc = (key) => async () => {
-    const file = files[key];
-    if (!file) return;
-    setUploadingKey((prev) => ({ ...prev, [key]: true }));
-    setFileErrors((prev) => ({ ...prev, [key]: "" }));
-    try {
-      const formData = new FormData();
-      if (recordId) formData.append("id", recordId);
-      if (poId) formData.append("purchase_order_id", poId);
-      formData.append(key, file);
-      const res = await Api.post(IMPORT_DETAILS_URL, formData);
-      const data = res?.data?.data;
-      rememberRecord(data);
-      setSavedDocs((prev) => ({ ...prev, [key]: data?.[key] || prev[key] || true }));
-      setFiles((prev) => {
-        const next = { ...prev };
-        delete next[key];
-        return next;
-      });
-    } catch (error) {
-      console.error(`Error uploading ${key}:`, error);
-      setFileErrors((prev) => ({
-        ...prev,
-        [key]: error?.response?.data?.message || "Upload failed. Try again.",
-      }));
-    } finally {
-      setUploadingKey((prev) => ({ ...prev, [key]: false }));
+  const focusField = (key) => {
+    const el = document.getElementById(key);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.focus({ preventScroll: true });
     }
   };
 
+  const validate = () => {
+    const errs = {};
+    if (!String(values.boe_no ?? "").trim()) {
+      errs.boe_no = "BOE number is required";
+    }
+    const badRow = containers.findIndex(
+      (r) => !String(r.container_no).trim() || !String(r.seal_no).trim(),
+    );
+    if (badRow !== -1) {
+      errs.container_details = `Container ${badRow + 1}: enter both container no and seal no (or lower the number of containers)`;
+    }
+    setFieldErrors(errs);
+    if (errs.boe_no) focusField("boe_no");
+    return Object.keys(errs).length === 0;
+  };
+
+  // Put a record (or an empty form) into the form state
+  const loadForm = (record) => {
+    const form = recordToForm(record);
+    setValues(form.values);
+    setDocs(form.docs);
+    setDocErrors({});
+    setContainers(form.containers);
+    setContainerCount(form.containers.length ? String(form.containers.length) : "");
+    setFieldErrors({});
+    setFormError("");
+    // A record with HSS documents is a Third Party Import
+    if (THIRD_PARTY_DOC_KEYS.some((k) => form.docs[k])) setImportType("THIRD_PARTY");
+  };
+
+  // Clear the form for the next bill of entry (import type stays as picked)
+  const startNewBoe = () => {
+    setEditingRecord(null);
+    loadForm(null);
+    setNotice("");
+  };
+
+  // Open a saved record to change it with the update API
+  const editRecord = (record) => {
+    if (!record?.id) return;
+    setEditingRecord(record);
+    loadForm(record);
+    setNotice(`Editing BOE ${record.boe_no}. Only the fields you change are sent.`);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  // "Update Details" on the history page opens /import-details/:poId/edit with the record in state
+  const recordFromHistory = state?.record;
+  useEffect(() => {
+    if (!isEditRoute) return;
+    if (recordFromHistory?.id) {
+      setSavedRecords([recordFromHistory]);
+      editRecord(recordFromHistory);
+    } else {
+      setFormError(
+        "No import details record was selected. Go back to the history and choose a bill of entry to update.",
+      );
+    }
+    // Load once, when the page opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Map an API error onto the form: field errors under inputs, the rest in the banner.
+  // The form keeps everything as entered so the user can fix and save again.
+  const showApiError = (error, fallback) => {
+    const status = error?.response?.status;
+    const data = error?.response?.data;
+
+    // 409: BOE number already used by another record -> show it under the BOE input
+    if (status === 409) {
+      const boeError =
+        (Array.isArray(data?.errors) && data.errors.find((e) => e?.field === "boe_no")?.message) ||
+        data?.message ||
+        "This BOE number already exists";
+      setFieldErrors({ boe_no: boeError });
+      setFormError("");
+      focusField("boe_no");
+      return;
+    }
+
+    if (Array.isArray(data?.errors) && data.errors.length) {
+      const byField = {};
+      const other = [];
+      data.errors.forEach(({ field, message }) => {
+        if (FIELD_KEYS.has(field) || DOC_KEYS.includes(field) || field === "container_details") {
+          byField[field] = byField[field] ? `${byField[field]}; ${message}` : message;
+        } else {
+          other.push(message);
+        }
+      });
+      setFieldErrors(byField);
+      setFormError([data.message || "Please fix the highlighted fields", ...other].join(" · "));
+    } else {
+      setFormError(apiMessage(error, fallback));
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   const handleSave = async () => {
+    if (savingRef.current) return;
+    setFormError("");
+    setNotice("");
     if (!validate()) return;
+    if (anyUploading) {
+      setFormError("Wait for the documents to finish uploading.");
+      return;
+    }
+
+    // Direct Import: HSS documents are left out on insert and cleared (null) on update
+    const form = { values, docs: activeDocs, containers };
+
+    // ----- Update: PUT /import-details/:id with only the changed fields -----
+    if (editingRecord?.id) {
+      const body = buildUpdateBody(editingRecord, form);
+      if (Object.keys(body).length === 0) {
+        setNotice("No changes to save.");
+        return;
+      }
+      savingRef.current = true;
+      setSaving(true);
+      try {
+        const res = await Api.put(`${SAVE_URL}/${editingRecord.id}`, body);
+        // data is the full record as saved (trimmed text, rounded amounts): it becomes the form state
+        const record = res?.data?.data || { ...editingRecord, ...body };
+        setEditingRecord(record);
+        loadForm(record);
+        setSavedRecords((prev) => prev.map((r) => (sameId(r.id, record.id) ? record : r)));
+        setNotice(`${res?.data?.message || "Import details updated"} for BOE ${record.boe_no}.`);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } catch (error) {
+        // Nothing is saved on a failed update; the form keeps the edits to fix and retry
+        if (error?.response?.status === 404) {
+          setFormError(apiMessage(error, "Import details not found") + ". It may have been deleted.");
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        } else {
+          showApiError(error, "Failed to update import details");
+        }
+      } finally {
+        savingRef.current = false;
+        setSaving(false);
+      }
+      return;
+    }
+
+    // ----- Insert: POST /import-details, one record per bill of entry -----
+    const body = buildCreateBody(poId, form);
+
+    savingRef.current = true;
     setSaving(true);
     try {
-      const formData = new FormData();
-      if (recordId) formData.append("id", recordId);
-      if (poId) formData.append("purchase_order_id", poId);
-      FIELDS.forEach(([key, , kind]) => {
-        const v = String(values[key] ?? "").trim();
-        if (v === "") return;
-        formData.append(key, kind === "datetime" ? toIsoDateTime(v) : v);
-      });
-      Object.entries(files).forEach(([key, file]) => formData.append(key, file));
-
-      // Content-Type is left to the browser so it adds the multipart boundary
-      const res = await Api.post(IMPORT_DETAILS_URL, formData);
-      rememberRecord(res?.data?.data);
-      setFiles({});
-      alert(res?.data?.message || "Import details saved");
+      const res = await Api.post(SAVE_URL, body);
+      const record = res?.data?.data || body;
+      setSavedRecords((prev) => [record, ...prev]);
+      setEditingRecord(null);
+      loadForm(null);
+      setNotice(
+        `${res?.data?.message || "Import details saved"} for BOE ${record.boe_no ?? body.boe_no}. The form is cleared for the next bill of entry; click a saved BOE below to edit it.`,
+      );
+      window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (error) {
-      console.error("Error saving import details:", error);
-      alert(error?.response?.data?.message || "Failed to save import details");
+      showApiError(error, "Failed to save import details");
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
 
-  const pendingFiles = Object.keys(files).length;
-  const uploadedCount = DOC_KEYS.filter((k) => files[k] || savedDocs[k]).length;
+  const visibleDocKeys = isThirdParty ? DOC_KEYS : DOC_KEYS.filter((k) => !THIRD_PARTY_DOC_KEYS.includes(k));
+  const uploadedCount = visibleDocKeys.filter((k) => activeDocs[k]).length;
 
   return (
     <div className="p-4 sm:p-6">
       <div className="mx-auto max-w-[1400px] space-y-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex min-w-0 items-start gap-3">
-            {poId && (
-              <button
-                type="button"
-                onClick={() => navigate(-1)}
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-ink-200 bg-white text-ink-700 hover:bg-ink-100"
-                aria-label="Back to purchase orders"
-              >
-                <ArrowLeft className="h-5 w-5" />
-              </button>
-            )}
-            <div className="min-w-0">
-              <h1 className="text-lg font-bold text-ink-950 sm:text-xl">
-                Import Details{poId && ` · PO ${poNumber || poId}`}
-              </h1>
-              <p className="text-xs text-ink-500">
-                {recordId ? "Saved · changes update this entry" : "New entry"} · {uploadedCount}/{DOC_KEYS.length} documents attached
-              </p>
-            </div>
+        <div className="flex items-start gap-3">
+          <button
+            type="button"
+            onClick={() => navigate(-1)}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-ink-200 bg-white text-ink-700 hover:bg-ink-100"
+            aria-label="Back"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <div className="min-w-0">
+            <h1 className="text-lg font-bold text-ink-950 sm:text-xl">Import Details · PO {poNumber || poId}</h1>
+            <p className="text-xs text-ink-500">
+              {editingRecord ? `Editing BOE ${editingRecord.boe_no}` : "New bill of entry"} · {uploadedCount}/{visibleDocKeys.length} documents uploaded ·{" "}
+              {containers.length} container(s)
+            </p>
           </div>
-          {/* A PO has one import entry, so "New entry" is only for standalone use */}
-          {recordId && !poId && (
-            <button type="button" onClick={resetForm} className="btn-outline">
-              <Plus className="h-4 w-4" /> New entry
-            </button>
-          )}
         </div>
 
-        {loading ? (
-          <div className="card flex items-center justify-center gap-2 py-16 text-sm text-ink-500">
-            <Loader2 className="h-4 w-4 animate-spin" /> Loading import details…
+        {notice && (
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-green-200 bg-green-50 px-4 py-3">
+            <CheckCircle2 className="h-5 w-5 shrink-0 text-green-600" />
+            <p className="min-w-0 flex-1 text-sm text-green-800">{notice}</p>
+            <button
+              type="button"
+              onClick={() => setNotice("")}
+              className="rounded p-1 text-green-700 hover:bg-green-100"
+              aria-label="Dismiss"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
-        ) : (
-        <>
-            {FIELD_SECTIONS.map((section) => (
-              <section key={section.title} className="card">
-                <div className="card-header">
-                  <h3 className="card-title">{section.title}</h3>
-                </div>
-                <div className="card-body grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                  {section.fields.map(([key, label, kind]) => (
-                    <div key={key} className={kind === "textarea" ? "sm:col-span-2 lg:col-span-4" : ""}>
-                      <label className="label" htmlFor={key}>
-                        {label}
-                      </label>
-                      {kind === "textarea" ? (
-                        <textarea
-                          id={key}
-                          value={values[key]}
-                          onChange={setValue(key, kind)}
-                          rows={3}
-                          className="input resize-y"
-                        />
-                      ) : (
+        )}
+
+        {formError && (
+          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{formError}</div>
+        )}
+
+        {savedRecords.length > 0 && (
+          <div className="card px-4 py-3">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold uppercase tracking-wider text-ink-500">
+                Saved on this visit ({savedRecords.length}) · click one to edit
+              </p>
+              {editingRecord && (
+                <button type="button" onClick={startNewBoe} disabled={saving} className="btn-outline px-3 py-1.5 text-xs">
+                  <Plus className="h-3.5 w-3.5" /> New bill of entry
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {savedRecords.map((r, i) => {
+                const active = sameId(editingRecord?.id, r.id);
+                return (
+                  <button
+                    key={r.id ?? `${r.boe_no}-${i}`}
+                    type="button"
+                    onClick={() => editRecord(r)}
+                    disabled={!r.id || saving || anyUploading}
+                    title={r.id ? "Edit this record" : "No record id returned; cannot be edited"}
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-inset transition ${
+                      active
+                        ? "bg-ink-950 text-brand-400 ring-ink-950"
+                        : "bg-green-50 text-green-800 ring-green-600/20 hover:bg-green-100"
+                    }`}
+                  >
+                    {active ? <Pencil className="h-3.5 w-3.5" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                    BOE {r.boe_no}
+                    {r.boe_date && <> · {String(r.boe_date).slice(0, 10)}</>}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        <div className="space-y-5">
+          {/* Import type: Third Party Import adds the HSS documents */}
+          <section className="card">
+            <div className="card-header">
+              <h3 className="card-title">
+                Import Type <span className="text-red-500">*</span>
+              </h3>
+            </div>
+            <div className="card-body grid gap-3 sm:grid-cols-2">
+              {IMPORT_TYPES.map(([value, label, hint]) => {
+                const selected = importType === value;
+                return (
+                  <label
+                    key={value}
+                    className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition ${
+                      selected ? "border-brand-500 bg-brand-50 ring-2 ring-brand-400/30" : "border-ink-200 hover:bg-ink-50"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="import_type"
+                      value={value}
+                      checked={selected}
+                      onChange={() => setImportType(value)}
+                      className="mt-0.5 h-4 w-4 accent-ink-950"
+                    />
+                    <span>
+                      <span className="block text-sm font-semibold text-ink-950">{label}</span>
+                      <span className="block text-xs text-ink-500">{hint}</span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </section>
+
+          {FIELD_SECTIONS.map((section) => (
+            <section key={section.title} className="card">
+              <div className="card-header">
+                <h3 className="card-title">{section.title}</h3>
+              </div>
+              <div className="card-body grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {section.fields.map(([key, label, kind]) => (
+                  <div key={key} className={kind === "textarea" ? "sm:col-span-2 lg:col-span-4" : ""}>
+                    <label className="label" htmlFor={key}>
+                      {label} {REQUIRED_FIELDS.has(key) && <span className="text-red-500">*</span>}
+                    </label>
+                    {kind === "textarea" ? (
+                      <textarea
+                        id={key}
+                        value={values[key]}
+                        onChange={setValue(key, kind)}
+                        rows={3}
+                        className={`input resize-y ${fieldErrors[key] ? "border-red-400" : ""}`}
+                      />
+                    ) : isAmountKind(kind) ? (
+                      <>
+                        {/* Typing: plain number. Otherwise: ₹ 3,45,423.00 */}
                         <input
                           id={key}
-                          type={kind === "datetime" ? "datetime-local" : "text"}
-                          inputMode={kind === "int" ? "numeric" : kind === "decimal" ? "decimal" : undefined}
-                          value={values[key]}
+                          type="text"
+                          inputMode="decimal"
+                          value={focusedAmount === key ? values[key] : formatInr(values[key])}
                           onChange={setValue(key, kind)}
-                          placeholder={kind === "decimal" ? "0.00" : kind === "int" ? "0" : ""}
-                          className={`input ${fieldErrors[key] ? "border-red-400" : ""}`}
+                          onFocus={() => setFocusedAmount(key)}
+                          onBlur={() => setFocusedAmount(null)}
+                          placeholder="₹ 0.00"
+                          className={`input text-right font-semibold tabular-nums ${fieldErrors[key] ? "border-red-400" : ""}`}
                         />
-                      )}
-                      {fieldErrors[key] && <p className="mt-1 text-xs text-red-600">{fieldErrors[key]}</p>}
-                    </div>
-                  ))}
-                </div>
-              </section>
-            ))}
-
-            <section className="card">
-              <div className="card-header">
-                <h3 className="card-title">Documents</h3>
-                <p className="text-xs text-ink-500">PDF or image, up to {MAX_FILE_MB} MB each</p>
-              </div>
-              <div className="card-body space-y-5">
-                {DOC_SECTIONS.map((section) => (
-                  <div key={section.title}>
-                    <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-500">{section.title}</p>
-                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                      {section.docs.map(([key, label]) => (
-                        <DocSlot
-                          key={key}
-                          label={label}
-                          file={files[key]}
-                          savedUrl={savedDocs[key]}
-                          error={fileErrors[key]}
-                          uploading={!!uploadingKey[key]}
-                          onPick={pickFile(key)}
-                          onClear={clearFile(key)}
-                          onUpload={uploadDoc(key)}
-                        />
-                      ))}
-                    </div>
+                        {formatInrShort(values[key]) && formatInrShort(values[key]) !== formatInr(values[key]) && (
+                          <p className="mt-1 text-right text-xs font-semibold text-ink-600">
+                            = {formatInrShort(values[key])}
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      <input
+                        id={key}
+                        type={kind === "date" ? "date" : "text"}
+                        inputMode={kind === "int" ? "numeric" : undefined}
+                        value={values[key]}
+                        onChange={setValue(key, kind)}
+                        placeholder={kind === "int" ? "0" : ""}
+                        className={`input ${fieldErrors[key] ? "border-red-400" : ""}`}
+                      />
+                    )}
+                    {fieldErrors[key] && <p className="mt-1 text-xs text-red-600">{fieldErrors[key]}</p>}
                   </div>
                 ))}
               </div>
             </section>
+          ))}
 
-            <div className="sticky bottom-0 flex items-center justify-between gap-3 rounded-xl border border-ink-200 bg-white/95 px-4 py-3 shadow-pop backdrop-blur">
-              <p className="text-xs text-ink-500">
-                {pendingFiles > 0
-                  ? `${pendingFiles} chosen file(s) not uploaded yet: Save uploads them too`
-                  : "All fields are optional"}
-              </p>
-              <div className="flex gap-2">
-                <button type="button" onClick={resetForm} disabled={saving} className="btn-outline">
-                  Clear
-                </button>
-                <button type="button" onClick={handleSave} disabled={saving} className="btn-primary">
-                  {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-                  {saving ? "Saving…" : "Save Import Details"}
-                </button>
-              </div>
+          {/* Container details: enter how many, then fill each one (two per row) */}
+          <section className="card">
+            <div className="card-header">
+              <h3 className="card-title">Container details</h3>
             </div>
-        </>
-        )}
+            <div className="card-body space-y-4">
+              <div className="max-w-xs">
+                <label className="label" htmlFor="container_count">
+                  Number of containers
+                </label>
+                <input
+                  id="container_count"
+                  type="text"
+                  inputMode="numeric"
+                  value={containerCount}
+                  onChange={changeContainerCount}
+                  placeholder="e.g. 3"
+                  className="input"
+                />
+                <p className="mt-1 text-xs text-ink-500">Up to {MAX_CONTAINERS}. Lowering the number removes the last containers.</p>
+              </div>
+
+              {containers.length > 0 && (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {containers.map((row, index) => {
+                    const incomplete = fieldErrors.container_details && (!String(row.container_no).trim() || !String(row.seal_no).trim());
+                    return (
+                      <div
+                        key={index}
+                        className={`rounded-lg border p-3 ${incomplete ? "border-red-300 bg-red-50" : "border-ink-200 bg-white"}`}
+                      >
+                        <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-500">Container {index + 1}</p>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <div>
+                            <label className="label" htmlFor={`container_no_${index}`}>
+                              Container No
+                            </label>
+                            <input
+                              id={`container_no_${index}`}
+                              value={row.container_no}
+                              onChange={(e) => updateContainer(index, "container_no", e.target.value)}
+                              className="input"
+                              placeholder="Container number"
+                            />
+                          </div>
+                          <div>
+                            <label className="label" htmlFor={`seal_no_${index}`}>
+                              Seal No
+                            </label>
+                            <input
+                              id={`seal_no_${index}`}
+                              value={row.seal_no}
+                              onChange={(e) => updateContainer(index, "seal_no", e.target.value)}
+                              className="input"
+                              placeholder="Seal number"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {fieldErrors.container_details && (
+                <p className="text-xs text-red-600">{fieldErrors.container_details}</p>
+              )}
+            </div>
+          </section>
+
+          {/* Documents */}
+          <section className="card">
+            <div className="card-header">
+              <h3 className="card-title">Documents</h3>
+              <p className="text-xs text-ink-500">
+                PDF or image, up to {MAX_FILE_MB} MB each. Each file uploads as soon as you pick it.
+              </p>
+            </div>
+            <div className="card-body space-y-5">
+              {DOC_SECTIONS.filter((section) => !section.thirdPartyOnly || isThirdParty).map((section) => (
+                <div key={section.title}>
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-500">
+                    <FileText className="mr-1 inline h-3.5 w-3.5" />
+                    {section.title}
+                  </p>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    {section.docs.map(([key, label]) => (
+                      <DocSlot
+                        key={key}
+                        label={label}
+                        path={docs[key]}
+                        uploading={!!uploading[key]}
+                        error={docErrors[key] || fieldErrors[key]}
+                        onPick={uploadDoc(key)}
+                        onRemove={removeDoc(key)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+
+        <div className="sticky bottom-0 flex items-center justify-between gap-3 rounded-xl border border-ink-200 bg-white/95 px-4 py-3 shadow-pop backdrop-blur">
+          <p className="text-xs text-ink-500">
+            {anyUploading
+              ? "Uploading documents…"
+              : editingRecord
+                ? "Only the fields you changed are sent · empty a field to clear it (BOE No cannot be cleared)"
+                : "BOE No is required and must be unique · every other field is optional"}
+          </p>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => navigate(-1)} disabled={saving} className="btn-outline">
+              Cancel
+            </button>
+            <button type="button" onClick={handleSave} disabled={saving || anyUploading} className="btn-primary">
+              {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+              {saving ? "Saving…" : editingRecord ? "Update Import Details" : "Save Import Details"}
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );
+};
+
+// /import-details             -> choose an Import PO (then its history page, ImportDetailsHistory)
+// /import-details/:poId/new   -> form for a new bill of entry
+// /import-details/:poId/edit  -> form updating the record passed in location state
+const ImportDetails = () => {
+  const { poId } = useParams();
+  return poId ? <ImportDetailsForm poId={poId} /> : <ImportPoPicker />;
 };
 
 export default ImportDetails;

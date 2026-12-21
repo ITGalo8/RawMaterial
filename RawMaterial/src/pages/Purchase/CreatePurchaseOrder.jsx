@@ -599,9 +599,42 @@ const CreatePurchaseOrder = () => {
     };
   };
 
+  // 1-based position of the other row that already holds this item, or null
+  const getRowNoUsingItem = (itemId, excludeRowId) => {
+    if (isEmptyValue(itemId)) return null;
+    const index = itemDetails.findIndex(
+      (row) => row.id !== excludeRowId && String(row.selectedItem) === String(itemId),
+    );
+    return index === -1 ? null : index + 1;
+  };
+
+  // Items that appear on more than one row: [{ name, rows: [1, 3] }]
+  const getDuplicateItems = (rows) => {
+    const byItem = new Map();
+    rows.forEach((row, index) => {
+      if (isEmptyValue(row.selectedItem)) return;
+      const key = String(row.selectedItem);
+      if (!byItem.has(key)) byItem.set(key, []);
+      byItem.get(key).push(index + 1);
+    });
+    return [...byItem.entries()]
+      .filter(([, rowNos]) => rowNos.length > 1)
+      .map(([key, rowNos]) => ({
+        name: itemList.find((i) => String(i.id) === key)?.name || key,
+        rows: rowNos,
+      }));
+  };
+
   // Handle item select
   const handleItemSelect = async (id, itemId) => {
     console.log(`Item changed: ${itemId} for item ${id}`);
+
+    // One item may be added only once per PO
+    const usedRowNo = getRowNoUsingItem(itemId, id);
+    if (usedRowNo !== null) {
+      alert(`This item is already added in item #${usedRowNo}. Change its quantity there instead of adding it again.`);
+      return;
+    }
 
     if (!itemId) {
       setItemDetails(
@@ -1377,6 +1410,15 @@ const CreatePurchaseOrder = () => {
       return;
     }
 
+    const duplicateItems = getDuplicateItems(itemDetails);
+    if (duplicateItems.length > 0) {
+      alert(
+        "Each item can be added only once. Remove the repeated rows:\n" +
+          duplicateItems.map((d) => `• ${d.name} (items #${d.rows.join(", #")})`).join("\n"),
+      );
+      return;
+    }
+
     if (submittingRef.current) return;
     submittingRef.current = true;
     setSubmitting(true);
@@ -1862,19 +1904,27 @@ const CreatePurchaseOrder = () => {
 
                               <div className="max-h-72 overflow-y-auto">
                                 {getFilteredItems(item.id).length > 0 ? (
-                                  getFilteredItems(item.id).map((itemOption) => (
+                                  getFilteredItems(item.id).map((itemOption) => {
+                                    const usedRowNo = getRowNoUsingItem(itemOption.id, item.id);
+                                    return (
                                     <button
                                       key={itemOption.id}
                                       type="button"
+                                      disabled={usedRowNo !== null}
+                                      title={usedRowNo !== null ? `Already added in item #${usedRowNo}` : undefined}
                                       onClick={() => handleItemSelectFromDropdown(item.id, itemOption.id)}
-                                      className={`w-full border-b border-ink-100 px-3 py-2.5 text-left last:border-b-0 hover:bg-brand-50 focus:bg-brand-50 focus:outline-none ${
-                                        item.selectedItem === itemOption.id ? "bg-brand-50" : ""
-                                      }`}
+                                      className={`w-full border-b border-ink-100 px-3 py-2.5 text-left last:border-b-0 focus:outline-none ${
+                                        usedRowNo !== null
+                                          ? "cursor-not-allowed opacity-50"
+                                          : "hover:bg-brand-50 focus:bg-brand-50"
+                                      } ${item.selectedItem === itemOption.id ? "bg-brand-50" : ""}`}
                                     >
                                       <div className="flex items-start justify-between gap-2">
                                         <span className="text-sm font-medium text-ink-900 break-words">{itemOption.name}</span>
                                         <span className="shrink-0 text-[11px] text-ink-500">
-                                          {itemOption.source === "mongo" ? "Installation" : "Raw Material"}
+                                          {usedRowNo !== null
+                                            ? `Already in item #${usedRowNo}`
+                                            : itemOption.source === "mongo" ? "Installation" : "Raw Material"}
                                         </span>
                                       </div>
                                       <div className="mt-1 flex flex-wrap gap-1.5">
@@ -1891,7 +1941,8 @@ const CreatePurchaseOrder = () => {
                                         <div className="mt-1 truncate text-xs text-ink-500">{itemOption.itemDetail}</div>
                                       )}
                                     </button>
-                                  ))
+                                    );
+                                  })
                                 ) : (
                                   <div className="px-4 py-8 text-center">
                                     <PackageSearch className="mx-auto mb-2 h-8 w-8 text-ink-300" />

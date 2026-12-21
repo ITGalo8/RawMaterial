@@ -15,6 +15,13 @@ import {
   ArrowLeftRight,
 } from "lucide-react";
 
+// IMPORT / DOMESTIC chip next to the PO number
+const PoTypeBadge = ({ po }) => {
+  const type = String(po?.type ?? po?.poType ?? "").trim().toUpperCase();
+  if (!type) return null;
+  return <span className={type === "IMPORT" ? "badge-purple" : "badge-gray"}>{type}</span>;
+};
+
 const STATUS_TABS = [
   { key: "all", label: "All" },
   { key: "Draft", label: "Draft" },
@@ -534,7 +541,10 @@ const PoStockReceiving = () => {
                               </button>
                             </td>
                             <td>
-                              <div className="break-all font-semibold text-ink-950">{po.poNumber}</div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="break-all font-semibold text-ink-950">{po.poNumber}</span>
+                                <PoTypeBadge po={po} />
+                              </div>
                               <div className="text-xs text-ink-500">{po.items?.length ?? 0} item(s)</div>
                             </td>
                             <td className="break-words font-medium text-ink-900">
@@ -582,7 +592,10 @@ const PoStockReceiving = () => {
                   return (
                     <div key={po.id} className="min-w-0 rounded-xl border border-ink-200 bg-white p-4">
                       <div className="min-w-0">
-                        <div className="break-all font-bold text-ink-950">{po.poNumber}</div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="break-all font-bold text-ink-950">{po.poNumber}</span>
+                          <PoTypeBadge po={po} />
+                        </div>
                         <div className="text-xs text-ink-500">{po.items?.length ?? 0} item(s)</div>
                       </div>
 
