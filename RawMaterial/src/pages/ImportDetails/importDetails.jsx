@@ -7,20 +7,27 @@ import {
   ExternalLink,
   FileText,
   Loader2,
+  Pencil,
+  Plus,
   Search,
   Upload,
   X,
 } from "lucide-react";
 import Api from "../../auth/Api";
 import { toFileUrl } from "../Contractor/helpers";
+import { formatInr, formatInrShort, isAmountKind } from "./amount";
 
-const UPLOAD_URL = "/common/uploadPOFile";
+// PO import details API (frontend guide, Dec 19 2026):
+// 1. POST /common/uploadFile (multipart, field "file") -> data.fileUrl
+// 2. POST /v2/purchase/purchase-orders/import-details (JSON) with each fileUrl in its *_doc field.
+// A PO can have several records, one per bill of entry; boe_no is unique across all records.
+const UPLOAD_URL = "/common/uploadFile";
 const SAVE_URL = "/v2/purchase/purchase-orders/import-details";
-const updateUrl = (importDetailId) => `${SAVE_URL}/${importDetailId}`;
 
 const MAX_FILE_MB = 10;
 const MAX_CONTAINERS = 100;
 const ACCEPT = ".pdf,.jpg,.jpeg,.png,.webp";
+const REQUIRED_FIELDS = new Set(["boe_no"]);
 
 // Document fields, grouped as in the API guide. Names are spelled exactly as the API expects.
 const DOC_SECTIONS = [
@@ -76,6 +83,13 @@ const IMPORT_TYPES = [
 // Data fields: [key, label, kind]. kind: text | date (ISO yyyy-mm-dd) | int | decimal | textarea
 const FIELD_SECTIONS = [
   {
+    title: "Bill of entry",
+    fields: [
+      ["boe_no", "BOE No (Bill of Entry)", "text"],
+      ["boe_date", "BOE Date", "date"],
+    ],
+  },
+  {
     title: "Commercial invoice",
     fields: [
       ["commercial_invoice_no", "Commercial Invoice No", "text"],
@@ -95,11 +109,9 @@ const FIELD_SECTIONS = [
     ],
   },
   {
-    title: "Bill of entry & duties",
+    title: "Duties",
     fields: [
-      ["boe_no", "BOE No (Bill of Entry)", "text"],
-      ["boe_date", "BOE Date", "date"],
-      ["ass_value", "Assessable Value", "text"],
+      ["ass_value", "Assessable Value", "money"], // an amount, but the API keeps it as a string
       ["bcd_amount", "BCD Amount", "decimal"],
       ["gst_amount", "GST Amount", "decimal"],
       ["sws_amount", "SWS Amount", "decimal"],
@@ -132,7 +144,7 @@ const recordToForm = (record) => ({
     : [],
 });
 
-// Form state -> API shape. Empty values are null so they compare and clear the same way.
+// Form state -> every API field. Empty values are null (that clears a field on update).
 const formToApi = ({ values, docs, containers }) => {
   const out = {};
   FIELDS.forEach(([key, , kind]) => {
@@ -140,10 +152,10 @@ const formToApi = ({ values, docs, containers }) => {
     if (v === "") out[key] = null;
     else if (kind === "int") out[key] = parseInt(v, 10);
     else if (kind === "decimal") out[key] = Math.round(parseFloat(v) * 100) / 100;
-    else out[key] = v; // text, and dates already as ISO yyyy-mm-dd
+    else out[key] = v; // text, money (sent as a plain number string) and dates already as ISO yyyy-mm-dd
   });
   DOC_KEYS.forEach((key) => {
-    out[key] = docs[key] || null;
+    out[key] = docs[key] || null; // the fileUrl path from the upload API, never a file
   });
   out.container_details = containers.map((r) => ({
     container_no: String(r.container_no).trim(),
@@ -152,14 +164,28 @@ const formToApi = ({ values, docs, containers }) => {
   return out;
 };
 
-// Only the fields that differ from the saved record (container_details is compared and sent whole)
-const changedFields = (saved, current) => {
+// Insert: a field left out is not saved, so empty fields are not sent
+const buildCreateBody = (poId, form) => {
+  const body = { purchase_order_id: poId };
+  Object.entries(formToApi(form)).forEach(([key, value]) => {
+    if (key === "container_details" ? value.length : value !== null) body[key] = value;
+  });
+  return body;
+};
+
+// Update: only the fields that differ from the saved record. A field left out is kept as saved;
+// null clears it; container_details is replaced as a whole, so it is sent whole when it changed.
+const buildUpdateBody = (savedRecord, form) => {
+  const saved = formToApi(recordToForm(savedRecord));
+  const current = formToApi(form);
   const body = {};
   Object.keys(current).forEach((key) => {
     if (JSON.stringify(current[key]) !== JSON.stringify(saved[key])) body[key] = current[key];
   });
   return body;
 };
+
+const sameId = (a, b) => a != null && b != null && String(a) === String(b);
 
 // ---------- Document slot: uploads the file as soon as it is picked ----------
 const DocSlot = ({ label, path, uploading, error, disabled, onPick, onRemove }) => {
@@ -332,7 +358,8 @@ const ImportPoPicker = () => {
 
 // ---------- Import details form for one PO ----------
 const ImportDetailsForm = ({ poId }) => {
-  const { state } = useLocation();
+  const { state, pathname } = useLocation();
+  const isEditRoute = /\/edit\/?$/.test(pathname);
   const navigate = useNavigate();
   const poNumber = state?.poNumber;
 
@@ -349,9 +376,12 @@ const ImportDetailsForm = ({ poId }) => {
     ? docs
     : Object.fromEntries(Object.entries(docs).filter(([k]) => !THIRD_PARTY_DOC_KEYS.includes(k)));
   const [fieldErrors, setFieldErrors] = useState({}); // field -> message (client or API)
+  const [focusedAmount, setFocusedAmount] = useState(null); // amount box being typed in shows the plain number
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [savedRecord, setSavedRecord] = useState(null); // the record as last saved (has id) -> later saves update it
+  const savingRef = useRef(false); // blocks a double click before the saving state re-renders
+  const [savedRecords, setSavedRecords] = useState([]); // full records saved on this page, newest first
+  const [editingRecord, setEditingRecord] = useState(null); // record open for update (has id); null = new BOE
   const [notice, setNotice] = useState(""); // short success / info message
 
   const anyUploading = Object.values(uploading).some(Boolean);
@@ -360,9 +390,11 @@ const ImportDetailsForm = ({ poId }) => {
     setFieldErrors((prev) => (prev[key] ? { ...prev, [key]: "" } : prev));
 
   const setValue = (key, kind) => (e) => {
-    const v = e.target.value;
+    let v = e.target.value;
+    // Amounts: keep the plain number; a pasted "₹ 3,45,423.00" is accepted
+    if (isAmountKind(kind)) v = v.replace(/[₹,\s]/g, "");
     if (kind === "int" && !/^\d*$/.test(v)) return;
-    if (kind === "decimal" && !/^\d*\.?\d{0,2}$/.test(v)) return;
+    if (isAmountKind(kind) && !/^\d*\.?\d{0,2}$/.test(v)) return;
     setValues((prev) => ({ ...prev, [key]: v }));
     clearFieldError(key);
   };
@@ -421,8 +453,19 @@ const ImportDetailsForm = ({ poId }) => {
     clearFieldError("container_details");
   };
 
+  const focusField = (key) => {
+    const el = document.getElementById(key);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.focus({ preventScroll: true });
+    }
+  };
+
   const validate = () => {
     const errs = {};
+    if (!String(values.boe_no ?? "").trim()) {
+      errs.boe_no = "BOE number is required";
+    }
     const badRow = containers.findIndex(
       (r) => !String(r.container_no).trim() || !String(r.seal_no).trim(),
     );
@@ -430,24 +473,74 @@ const ImportDetailsForm = ({ poId }) => {
       errs.container_details = `Container ${badRow + 1}: enter both container no and seal no (or lower the number of containers)`;
     }
     setFieldErrors(errs);
+    if (errs.boe_no) focusField("boe_no");
     return Object.keys(errs).length === 0;
   };
 
-  // Load a saved record into the form (after create / update the API returns it as saved)
-  const applyRecord = (record) => {
+  // Put a record (or an empty form) into the form state
+  const loadForm = (record) => {
     const form = recordToForm(record);
     setValues(form.values);
     setDocs(form.docs);
+    setDocErrors({});
     setContainers(form.containers);
     setContainerCount(form.containers.length ? String(form.containers.length) : "");
-    // A saved record with HSS documents is a Third Party Import
+    setFieldErrors({});
+    setFormError("");
+    // A record with HSS documents is a Third Party Import
     if (THIRD_PARTY_DOC_KEYS.some((k) => form.docs[k])) setImportType("THIRD_PARTY");
-    setSavedRecord(record);
   };
 
-  // Map an API error onto the form: field errors under inputs, the rest in the banner
+  // Clear the form for the next bill of entry (import type stays as picked)
+  const startNewBoe = () => {
+    setEditingRecord(null);
+    loadForm(null);
+    setNotice("");
+  };
+
+  // Open a saved record to change it with the update API
+  const editRecord = (record) => {
+    if (!record?.id) return;
+    setEditingRecord(record);
+    loadForm(record);
+    setNotice(`Editing BOE ${record.boe_no}. Only the fields you change are sent.`);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  // "Update Details" on the history page opens /import-details/:poId/edit with the record in state
+  const recordFromHistory = state?.record;
+  useEffect(() => {
+    if (!isEditRoute) return;
+    if (recordFromHistory?.id) {
+      setSavedRecords([recordFromHistory]);
+      editRecord(recordFromHistory);
+    } else {
+      setFormError(
+        "No import details record was selected. Go back to the history and choose a bill of entry to update.",
+      );
+    }
+    // Load once, when the page opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Map an API error onto the form: field errors under inputs, the rest in the banner.
+  // The form keeps everything as entered so the user can fix and save again.
   const showApiError = (error, fallback) => {
+    const status = error?.response?.status;
     const data = error?.response?.data;
+
+    // 409: BOE number already used by another record -> show it under the BOE input
+    if (status === 409) {
+      const boeError =
+        (Array.isArray(data?.errors) && data.errors.find((e) => e?.field === "boe_no")?.message) ||
+        data?.message ||
+        "This BOE number already exists";
+      setFieldErrors({ boe_no: boeError });
+      setFormError("");
+      focusField("boe_no");
+      return;
+    }
+
     if (Array.isArray(data?.errors) && data.errors.length) {
       const byField = {};
       const other = [];
@@ -467,7 +560,7 @@ const ImportDetailsForm = ({ poId }) => {
   };
 
   const handleSave = async () => {
-    if (saving) return;
+    if (savingRef.current) return;
     setFormError("");
     setNotice("");
     if (!validate()) return;
@@ -476,54 +569,61 @@ const ImportDetailsForm = ({ poId }) => {
       return;
     }
 
-    // Direct Import: HSS documents are not sent (an update clears any saved ones)
-    const current = formToApi({ values, docs: activeDocs, containers });
+    // Direct Import: HSS documents are left out on insert and cleared (null) on update
+    const form = { values, docs: activeDocs, containers };
 
-    // Update: send only what changed since the last save
-    if (savedRecord?.id) {
-      const body = changedFields(formToApi(recordToForm(savedRecord)), current);
+    // ----- Update: PUT /import-details/:id with only the changed fields -----
+    if (editingRecord?.id) {
+      const body = buildUpdateBody(editingRecord, form);
       if (Object.keys(body).length === 0) {
         setNotice("No changes to save.");
         return;
       }
+      savingRef.current = true;
       setSaving(true);
       try {
-        const res = await Api.put(updateUrl(savedRecord.id), body);
-        applyRecord(res?.data?.data || { ...savedRecord, ...body });
-        setFieldErrors({});
-        setNotice("Import details updated.");
+        const res = await Api.put(`${SAVE_URL}/${editingRecord.id}`, body);
+        // data is the full record as saved (trimmed text, rounded amounts): it becomes the form state
+        const record = res?.data?.data || { ...editingRecord, ...body };
+        setEditingRecord(record);
+        loadForm(record);
+        setSavedRecords((prev) => prev.map((r) => (sameId(r.id, record.id) ? record : r)));
+        setNotice(`${res?.data?.message || "Import details updated"} for BOE ${record.boe_no}.`);
         window.scrollTo({ top: 0, behavior: "smooth" });
       } catch (error) {
-        // A failed update saves nothing, so the form keeps the user's edits to fix and retry
-        showApiError(error, "Failed to update import details");
+        // Nothing is saved on a failed update; the form keeps the edits to fix and retry
+        if (error?.response?.status === 404) {
+          setFormError(apiMessage(error, "Import details not found") + ". It may have been deleted.");
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        } else {
+          showApiError(error, "Failed to update import details");
+        }
       } finally {
+        savingRef.current = false;
         setSaving(false);
       }
       return;
     }
 
-    // Create: purchase_order_id plus every filled field (empty ones are left out)
-    const body = { purchase_order_id: poId };
-    Object.entries(current).forEach(([key, value]) => {
-      if (key === "container_details") {
-        if (value.length) body[key] = value;
-      } else if (value !== null) {
-        body[key] = value;
-      }
-    });
+    // ----- Insert: POST /import-details, one record per bill of entry -----
+    const body = buildCreateBody(poId, form);
 
+    savingRef.current = true;
     setSaving(true);
     try {
       const res = await Api.post(SAVE_URL, body);
-      const record = res?.data?.data;
-      if (record?.id) applyRecord(record);
-      else setSavedRecord({ ...body, id: null });
-      setFieldErrors({});
-      setNotice("Import details saved. You can keep editing; changes update this record.");
+      const record = res?.data?.data || body;
+      setSavedRecords((prev) => [record, ...prev]);
+      setEditingRecord(null);
+      loadForm(null);
+      setNotice(
+        `${res?.data?.message || "Import details saved"} for BOE ${record.boe_no ?? body.boe_no}. The form is cleared for the next bill of entry; click a saved BOE below to edit it.`,
+      );
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (error) {
       showApiError(error, "Failed to save import details");
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -546,8 +646,8 @@ const ImportDetailsForm = ({ poId }) => {
           <div className="min-w-0">
             <h1 className="text-lg font-bold text-ink-950 sm:text-xl">Import Details · PO {poNumber || poId}</h1>
             <p className="text-xs text-ink-500">
-              {savedRecord?.id ? `Saved · record ${savedRecord.id}` : "Not saved yet"} · {uploadedCount}/
-              {visibleDocKeys.length} documents uploaded · {containers.length} container(s)
+              {editingRecord ? `Editing BOE ${editingRecord.boe_no}` : "New bill of entry"} · {uploadedCount}/{visibleDocKeys.length} documents uploaded ·{" "}
+              {containers.length} container(s)
             </p>
           </div>
         </div>
@@ -569,6 +669,44 @@ const ImportDetailsForm = ({ poId }) => {
 
         {formError && (
           <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{formError}</div>
+        )}
+
+        {savedRecords.length > 0 && (
+          <div className="card px-4 py-3">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold uppercase tracking-wider text-ink-500">
+                Saved on this visit ({savedRecords.length}) · click one to edit
+              </p>
+              {editingRecord && (
+                <button type="button" onClick={startNewBoe} disabled={saving} className="btn-outline px-3 py-1.5 text-xs">
+                  <Plus className="h-3.5 w-3.5" /> New bill of entry
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {savedRecords.map((r, i) => {
+                const active = sameId(editingRecord?.id, r.id);
+                return (
+                  <button
+                    key={r.id ?? `${r.boe_no}-${i}`}
+                    type="button"
+                    onClick={() => editRecord(r)}
+                    disabled={!r.id || saving || anyUploading}
+                    title={r.id ? "Edit this record" : "No record id returned; cannot be edited"}
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-inset transition ${
+                      active
+                        ? "bg-ink-950 text-brand-400 ring-ink-950"
+                        : "bg-green-50 text-green-800 ring-green-600/20 hover:bg-green-100"
+                    }`}
+                  >
+                    {active ? <Pencil className="h-3.5 w-3.5" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                    BOE {r.boe_no}
+                    {r.boe_date && <> · {String(r.boe_date).slice(0, 10)}</>}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         )}
 
         <div className="space-y-5">
@@ -616,7 +754,7 @@ const ImportDetailsForm = ({ poId }) => {
                 {section.fields.map(([key, label, kind]) => (
                   <div key={key} className={kind === "textarea" ? "sm:col-span-2 lg:col-span-4" : ""}>
                     <label className="label" htmlFor={key}>
-                      {label}
+                      {label} {REQUIRED_FIELDS.has(key) && <span className="text-red-500">*</span>}
                     </label>
                     {kind === "textarea" ? (
                       <textarea
@@ -626,14 +764,34 @@ const ImportDetailsForm = ({ poId }) => {
                         rows={3}
                         className={`input resize-y ${fieldErrors[key] ? "border-red-400" : ""}`}
                       />
+                    ) : isAmountKind(kind) ? (
+                      <>
+                        {/* Typing: plain number. Otherwise: ₹ 3,45,423.00 */}
+                        <input
+                          id={key}
+                          type="text"
+                          inputMode="decimal"
+                          value={focusedAmount === key ? values[key] : formatInr(values[key])}
+                          onChange={setValue(key, kind)}
+                          onFocus={() => setFocusedAmount(key)}
+                          onBlur={() => setFocusedAmount(null)}
+                          placeholder="₹ 0.00"
+                          className={`input text-right font-semibold tabular-nums ${fieldErrors[key] ? "border-red-400" : ""}`}
+                        />
+                        {formatInrShort(values[key]) && formatInrShort(values[key]) !== formatInr(values[key]) && (
+                          <p className="mt-1 text-right text-xs font-semibold text-ink-600">
+                            = {formatInrShort(values[key])}
+                          </p>
+                        )}
+                      </>
                     ) : (
                       <input
                         id={key}
                         type={kind === "date" ? "date" : "text"}
-                        inputMode={kind === "int" ? "numeric" : kind === "decimal" ? "decimal" : undefined}
+                        inputMode={kind === "int" ? "numeric" : undefined}
                         value={values[key]}
                         onChange={setValue(key, kind)}
-                        placeholder={kind === "decimal" ? "0.00" : kind === "int" ? "0" : ""}
+                        placeholder={kind === "int" ? "0" : ""}
                         className={`input ${fieldErrors[key] ? "border-red-400" : ""}`}
                       />
                     )}
@@ -751,9 +909,9 @@ const ImportDetailsForm = ({ poId }) => {
           <p className="text-xs text-ink-500">
             {anyUploading
               ? "Uploading documents…"
-              : savedRecord?.id
-                ? "Saving updates this record with only the fields you changed"
-                : "All fields are optional · the first save creates the record"}
+              : editingRecord
+                ? "Only the fields you changed are sent · empty a field to clear it (BOE No cannot be cleared)"
+                : "BOE No is required and must be unique · every other field is optional"}
           </p>
           <div className="flex gap-2">
             <button type="button" onClick={() => navigate(-1)} disabled={saving} className="btn-outline">
@@ -761,7 +919,7 @@ const ImportDetailsForm = ({ poId }) => {
             </button>
             <button type="button" onClick={handleSave} disabled={saving || anyUploading} className="btn-primary">
               {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-              {saving ? "Saving…" : savedRecord?.id ? "Update Import Details" : "Save Import Details"}
+              {saving ? "Saving…" : editingRecord ? "Update Import Details" : "Save Import Details"}
             </button>
           </div>
         </div>
@@ -770,8 +928,9 @@ const ImportDetailsForm = ({ poId }) => {
   );
 };
 
-// /import-details        -> choose an Import PO
-// /import-details/:poId  -> its import details form
+// /import-details             -> choose an Import PO (then its history page, ImportDetailsHistory)
+// /import-details/:poId/new   -> form for a new bill of entry
+// /import-details/:poId/edit  -> form updating the record passed in location state
 const ImportDetails = () => {
   const { poId } = useParams();
   return poId ? <ImportDetailsForm poId={poId} /> : <ImportPoPicker />;

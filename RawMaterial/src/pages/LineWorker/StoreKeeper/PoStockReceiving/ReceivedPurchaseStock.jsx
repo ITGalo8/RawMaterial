@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import Api from "../../../../auth/Api";
 import ContainerMultiSelect from "../../../../components/dropdown/ContainerMultiSelect";
+import ImportDocumentsPanel from "./ImportDocumentsPanel";
 import { getUserWarehouseId, containerListUrl, apiErrorText } from "../../../../utils/warehouse";
 import {
   ArrowLeft,
@@ -167,12 +168,17 @@ const ReceivedPurchaseStock = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const { poData } = location?.state || {};
+  // BOE No applies only to Import POs (type "IMPORT" from getPendingPOsForReceiving)
+  const poTypeLabel = String(poData?.type ?? poData?.poType ?? "").trim().toUpperCase(); // "IMPORT" | "DOMESTIC"
+  const isImportPo = poTypeLabel === "IMPORT";
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [itemInputs, setItemInputs] = useState([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [billFile, setBillFile] = useState(null);
   const [challanNumber, setChallanNumber] = useState("");
   const [challanFile, setChallanFile] = useState(null);
+  const [boeNo, setBoeNo] = useState(""); // required for an Import PO
+  const [boeError, setBoeError] = useState("");
   const [docErrors, setDocErrors] = useState({ invoice: "", challan: "", general: "" });
   const documentsRef = useRef(null);
   const [filteredItems, setFilteredItems] = useState([]);
@@ -276,6 +282,23 @@ const ReceivedPurchaseStock = () => {
     };
     fetchContainers();
   }, [userWarehouseId]);
+
+  // Import PO: fill BOE No from its saved import details (the latest BOE when there are several).
+  // The field is read-only: the BOE always comes from import details.
+  const savedBoeNo = (() => {
+    const records = (Array.isArray(poData?.importDetails) ? poData.importDetails : []).filter((r) =>
+      String(r?.boe_no ?? "").trim(),
+    );
+    if (!records.length) return "";
+    const time = (r) => Date.parse(r.updated_at || r.created_at || "") || 0;
+    const latest = records.reduce((a, b) => (time(b) > time(a) ? b : a));
+    return String(latest.boe_no).trim();
+  })();
+  const boeRecordCount = Array.isArray(poData?.importDetails) ? poData.importDetails.length : 0;
+
+  useEffect(() => {
+    if (isImportPo && savedBoeNo) setBoeNo(savedBoeNo);
+  }, [isImportPo, savedBoeNo]);
 
   // Initialize items when poData changes
   useEffect(() => {
@@ -495,6 +518,16 @@ const ReceivedPurchaseStock = () => {
         return;
       }
 
+      // BOE No is compulsory for an Import PO
+      if (isImportPo && !boeNo.trim()) {
+        setBoeError("No BOE number saved for this PO. Ask Purchase to add the import details (BOE) first.");
+        const boeInput = document.getElementById("boeNo");
+        boeInput?.scrollIntoView({ behavior: "smooth", block: "center" });
+        boeInput?.focus({ preventScroll: true });
+        setIsSubmitting(false);
+        return;
+      }
+
       // Documents: at least one file, and each file needs its own number
       const nextDocErrors = { invoice: "", challan: "", general: "" };
       if (billFile && !invoiceNumber.trim()) {
@@ -531,6 +564,7 @@ const ReceivedPurchaseStock = () => {
       // A number without its file is accepted, so send whatever was typed
       if (invoiceNumber.trim()) formData.append("invoiceNumber", invoiceNumber.trim());
       if (challanNumber.trim()) formData.append("challanNumber", challanNumber.trim());
+      if (isImportPo && boeNo.trim()) formData.append("boeNo", boeNo.trim());
 
       // Only append vehicle data if warehouse matches
       if (TARGET_WAREHOUSE_IDS.includes(userWarehouseId)) {
@@ -710,8 +744,11 @@ const ReceivedPurchaseStock = () => {
               <p className="text-xs font-medium uppercase tracking-wider text-ink-500">
                 Receiving against
               </p>
-              <h2 className="break-words text-lg font-bold text-ink-950">
+              <h2 className="flex flex-wrap items-center gap-2 break-words text-lg font-bold text-ink-950">
                 {poData.poNumber || "N/A"}
+                {poTypeLabel && (
+                  <span className={isImportPo ? "badge-purple" : "badge-gray"}>{poTypeLabel}</span>
+                )}
               </h2>
               <p className="break-words text-sm text-ink-600">
                 {[poData.vendorName, poData.companyName].filter(Boolean).join(" · ")}
@@ -752,33 +789,14 @@ const ReceivedPurchaseStock = () => {
                 <h3 className="card-title">Delivery details</h3>
               </div>
               <div className="card-body space-y-4">
+                {/* Vehicle number(s) and BOE No on one line (stacked on small screens) */}
+                <div className="grid items-start gap-4 lg:grid-cols-2">
                 {/* Vehicle selection - only for specific warehouses */}
                 {shouldShowVehicleSelection && (
-                  <div className="relative lg:max-w-md" ref={vehicleSearchRef}>
+                  <div className="relative" ref={vehicleSearchRef}>
                     <label className="label">
                       Vehicle number(s) <span className="text-red-500">*</span>
                     </label>
-                    {selectedVehicles.length > 0 && (
-                      <div className="mb-2 flex flex-wrap gap-1.5">
-                        {selectedVehicles.map((v) => (
-                          <span
-                            key={v.vehicleId}
-                            className="inline-flex items-center gap-1 rounded-full bg-brand-50 py-0.5 pl-2.5 pr-1 text-xs font-medium text-brand-700 ring-1 ring-inset ring-brand-600/20"
-                            title={v.partyName}
-                          >
-                            {v.vehicleNo}
-                            <button
-                              type="button"
-                              aria-label={`Remove vehicle ${v.vehicleNo}`}
-                              className="rounded-full p-0.5 hover:bg-brand-100"
-                              onClick={() => handleVehicleRemove(v.vehicleId)}
-                            >
-                              <X className="h-3 w-3" />
-                            </button>
-                          </span>
-                        ))}
-                      </div>
-                    )}
                     <div className="relative">
                       <Truck className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
                       <input
@@ -858,9 +876,67 @@ const ReceivedPurchaseStock = () => {
                         `${fetchVehicle.length} vehicle(s) available`
                       )}
                     </p>
+                    {selectedVehicles.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {selectedVehicles.map((v) => (
+                          <span
+                            key={v.vehicleId}
+                            className="inline-flex items-center gap-1 rounded-full bg-brand-50 py-0.5 pl-2.5 pr-1 text-xs font-medium text-brand-700 ring-1 ring-inset ring-brand-600/20"
+                            title={v.partyName}
+                          >
+                            {v.vehicleNo}
+                            <button
+                              type="button"
+                              aria-label={`Remove vehicle ${v.vehicleNo}`}
+                              className="rounded-full p-0.5 hover:bg-brand-100"
+                              onClick={() => handleVehicleRemove(v.vehicleId)}
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
 
+                {/* BOE No: Import POs only, typed by the user, required */}
+                {isImportPo && (
+                <div>
+                  <label className="label" htmlFor="boeNo">
+                    BOE No <span className="text-red-500">*</span>
+                  </label>
+                  {/* Read-only: always the BOE saved in the PO's import details */}
+                  <input
+                    id="boeNo"
+                    type="text"
+                    readOnly
+                    tabIndex={-1}
+                    className={`input cursor-not-allowed bg-ink-100 font-semibold text-ink-900 ${
+                      boeError ? "!border-red-400" : ""
+                    }`}
+                    value={boeNo}
+                    aria-invalid={!!boeError}
+                    aria-readonly="true"
+                    placeholder="No BOE saved for this PO"
+                  />
+                  {boeError ? (
+                    <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-red-600">
+                      <AlertCircle className="h-3.5 w-3.5 shrink-0" /> {boeError}
+                    </p>
+                  ) : savedBoeNo ? (
+                    <p className="mt-1 flex items-center gap-1 text-xs text-green-700">
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" /> Filled from import details
+                      {boeRecordCount > 1 && " (latest BOE)"}
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-xs text-amber-700">
+                      Purchase has not added import details (BOE) for this PO yet.
+                    </p>
+                  )}
+                </div>
+                )}
+                </div>
 
                 <div ref={documentsRef}>
                   <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3">
@@ -909,6 +985,9 @@ const ReceivedPurchaseStock = () => {
                 </div>
               </div>
             </div>
+
+            {/* Import PO: its import details documents (read-only) */}
+            {isImportPo && <ImportDocumentsPanel records={poData.importDetails} />}
 
             {/* Items */}
             <div className="card overflow-hidden">
@@ -1147,6 +1226,11 @@ const ReceivedPurchaseStock = () => {
                         Damaged <span className="font-semibold tabular-nums text-red-600">{totals.damaged}</span>
                       </span>
                     </>
+                  )}
+                  {isImportPo && !boeNo.trim() && (
+                    <span className="inline-flex items-center gap-1 font-semibold text-amber-700">
+                      <AlertCircle className="h-4 w-4" /> No BOE saved for this PO
+                    </span>
                   )}
                   {!documentsReady && (
                     <span className="inline-flex items-center gap-1 font-semibold text-amber-700">

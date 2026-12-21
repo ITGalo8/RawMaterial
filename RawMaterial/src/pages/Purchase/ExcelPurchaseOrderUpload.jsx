@@ -568,8 +568,30 @@ const ExcelPurchaseOrderUpload = ({
       issues.get(key).rows.push(rowNo);
     };
 
+    // One item may appear only once in a PO: remember the first row of each item
+    const firstRowOfItem = new Map();
+
     group.rows.forEach((row, index) => {
       const rowNo = index + 1;
+
+      const itemKey = row.itemId
+        ? `id:${row.itemId}`
+        : row.itemName
+        ? `name:${String(row.itemName).trim().toLowerCase()}`
+        : null;
+      if (itemKey) {
+        if (firstRowOfItem.has(itemKey)) {
+          const label = row.itemName || row.itemId;
+          addIssue(
+            `dup:${itemKey}`,
+            `Item "${label}" is entered more than once (first on row ${firstRowOfItem.get(itemKey)}). Keep it on one row only`,
+            rowNo
+          );
+        } else {
+          firstRowOfItem.set(itemKey, rowNo);
+        }
+      }
+
       if (!row.itemId && !row.itemName) {
         addIssue('item-missing', 'Item name is missing', rowNo);
       } else if (!row.itemId && row.itemName) {

@@ -25,6 +25,7 @@ const CreatePurchaseOrder = lazy(() => import("./pages/Purchase/CreatePurchaseOr
 const ShowPurchaseOrder = lazy(() => import("./pages/Purchase/ShowPurchaseOrder"));
 const PurchaseOrderItems = lazy(() => import("./pages/Purchase/PurchaseOrderItems"));
 const ImportDetails = lazy(() => import("./pages/ImportDetails/importDetails"));
+const ImportDetailsHistory = lazy(() => import("./pages/ImportDetails/ImportDetailsHistory"));
 const TransferPurchaseOrder = lazy(() => import("./pages/Purchase/TransferPurchaseOrder"));
 const VendorPaymentDetails = lazy(() => import("./pages/Payment/VendorPaymentDetails"));
 const ServiceProcessRequest = lazy(() => import("./pages/CreateProcess/ServiceProcessRequest/ServiceProcessRequest"));
@@ -562,8 +563,27 @@ const AppRoutes = () => {
           }
         />
 
+        {/* An Import PO opens its history first; "Import Details" adds a BOE, "Update Details" edits one */}
         <Route
           path="import-details/:poId"
+          element={
+            <ProtectedRoute allowedRoles={["Purchase", "Admin"]}>
+              <ImportDetailsHistory />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="import-details/:poId/new"
+          element={
+            <ProtectedRoute allowedRoles={["Purchase", "Admin"]}>
+              <ImportDetails />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="import-details/:poId/edit"
           element={
             <ProtectedRoute allowedRoles={["Purchase", "Admin"]}>
               <ImportDetails />
