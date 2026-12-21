@@ -22,6 +22,10 @@ import {
 
 const toNum = (value) => parseFloat(value) || 0;
 
+// Import PO: the typed BOE No has no matching import details record
+const BOE_NOT_FOUND_MESSAGE =
+  "BOE No details not found. Please enter the correct BOE No, otherwise please contact Head Office.";
+
 // Tolerant comparison so decimal quantities (e.g. 0.1 + 0.2) still match
 const qtyEquals = (a, b) => Math.abs(a - b) < 1e-9;
 
@@ -283,22 +287,13 @@ const ReceivedPurchaseStock = () => {
     fetchContainers();
   }, [userWarehouseId]);
 
-  // Import PO: fill BOE No from its saved import details (the latest BOE when there are several).
-  // The field is read-only: the BOE always comes from import details.
-  const savedBoeNo = (() => {
-    const records = (Array.isArray(poData?.importDetails) ? poData.importDetails : []).filter((r) =>
-      String(r?.boe_no ?? "").trim(),
-    );
-    if (!records.length) return "";
-    const time = (r) => Date.parse(r.updated_at || r.created_at || "") || 0;
-    const latest = records.reduce((a, b) => (time(b) > time(a) ? b : a));
-    return String(latest.boe_no).trim();
-  })();
-  const boeRecordCount = Array.isArray(poData?.importDetails) ? poData.importDetails.length : 0;
-
-  useEffect(() => {
-    if (isImportPo && savedBoeNo) setBoeNo(savedBoeNo);
-  }, [isImportPo, savedBoeNo]);
+  // Import PO: the user types the BOE No; the import details record with that BOE (exact match,
+  // ignoring case and spaces at the ends) supplies the documents shown below
+  const importRecords = Array.isArray(poData?.importDetails) ? poData.importDetails : [];
+  const typedBoe = boeNo.trim().toLowerCase();
+  const matchedBoeRecord = typedBoe
+    ? importRecords.find((r) => String(r?.boe_no ?? "").trim().toLowerCase() === typedBoe) || null
+    : null;
 
   // Initialize items when poData changes
   useEffect(() => {
@@ -518,9 +513,9 @@ const ReceivedPurchaseStock = () => {
         return;
       }
 
-      // BOE No is compulsory for an Import PO
-      if (isImportPo && !boeNo.trim()) {
-        setBoeError("No BOE number saved for this PO. Ask Purchase to add the import details (BOE) first.");
+      // BOE No is compulsory for an Import PO, and must be one saved in its import details
+      if (isImportPo && (!boeNo.trim() || !matchedBoeRecord)) {
+        setBoeError(boeNo.trim() ? BOE_NOT_FOUND_MESSAGE : "BOE number is required");
         const boeInput = document.getElementById("boeNo");
         boeInput?.scrollIntoView({ behavior: "smooth", block: "center" });
         boeInput?.focus({ preventScroll: true });
@@ -536,7 +531,8 @@ const ReceivedPurchaseStock = () => {
       if (challanFile && !challanNumber.trim()) {
         nextDocErrors.challan = "Enter the challan number for the attached challan";
       }
-      if (!billFile && !challanFile) {
+      // Import POs: the BOE covers the delivery, so an invoice/challan is optional
+      if (!isImportPo && !billFile && !challanFile) {
         nextDocErrors.general = "Attach an invoice or a challan (or both) to receive this delivery";
       }
       if (nextDocErrors.invoice || nextDocErrors.challan || nextDocErrors.general) {
@@ -680,8 +676,10 @@ const ReceivedPurchaseStock = () => {
 
   const invoiceComplete = !!billFile && !!invoiceNumber.trim();
   const challanComplete = !!challanFile && !!challanNumber.trim();
+  // Delivery documents are compulsory only for non-import POs; an attached file always needs its number
+  const deliveryDocsRequired = !isImportPo;
   const documentsReady =
-    (invoiceComplete || challanComplete) &&
+    (!deliveryDocsRequired || invoiceComplete || challanComplete) &&
     !(billFile && !invoiceNumber.trim()) &&
     !(challanFile && !challanNumber.trim());
 
@@ -906,33 +904,43 @@ const ReceivedPurchaseStock = () => {
                   <label className="label" htmlFor="boeNo">
                     BOE No <span className="text-red-500">*</span>
                   </label>
-                  {/* Read-only: always the BOE saved in the PO's import details */}
+                  {/* Typed by the user; its documents show in Import Documents below */}
                   <input
                     id="boeNo"
                     type="text"
-                    readOnly
-                    tabIndex={-1}
-                    className={`input cursor-not-allowed bg-ink-100 font-semibold text-ink-900 ${
-                      boeError ? "!border-red-400" : ""
+                    className={`input ${
+                      boeError
+                        ? "!border-red-400 focus:!ring-red-300"
+                        : matchedBoeRecord
+                          ? "!border-green-400"
+                          : typedBoe
+                            ? "!border-red-400 focus:!ring-red-300"
+                            : ""
                     }`}
                     value={boeNo}
                     aria-invalid={!!boeError}
-                    aria-readonly="true"
-                    placeholder="No BOE saved for this PO"
+                    onChange={(e) => {
+                      setBoeNo(e.target.value);
+                      setBoeError("");
+                    }}
+                    placeholder="Enter Bill of Entry number"
+                    maxLength={50}
+                    autoComplete="off"
                   />
                   {boeError ? (
                     <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-red-600">
                       <AlertCircle className="h-3.5 w-3.5 shrink-0" /> {boeError}
                     </p>
-                  ) : savedBoeNo ? (
-                    <p className="mt-1 flex items-center gap-1 text-xs text-green-700">
-                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" /> Filled from import details
-                      {boeRecordCount > 1 && " (latest BOE)"}
+                  ) : matchedBoeRecord ? (
+                    <p className="mt-1 flex items-center gap-1 text-xs font-medium text-green-700">
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" /> BOE found · its documents are shown below
+                    </p>
+                  ) : typedBoe ? (
+                    <p className="mt-1 flex items-start gap-1 text-xs font-semibold text-red-600">
+                      <AlertCircle className="mt-px h-3.5 w-3.5 shrink-0" /> {BOE_NOT_FOUND_MESSAGE}
                     </p>
                   ) : (
-                    <p className="mt-1 text-xs text-amber-700">
-                      Purchase has not added import details (BOE) for this PO yet.
-                    </p>
+                    <p className="mt-1 text-xs text-ink-500">Enter the BOE number to see its documents</p>
                   )}
                 </div>
                 )}
@@ -941,10 +949,17 @@ const ReceivedPurchaseStock = () => {
                 <div ref={documentsRef}>
                   <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3">
                     <p className="text-sm font-semibold text-ink-900">
-                      Delivery documents <span className="text-red-500">*</span>
+                      Delivery documents{" "}
+                      {deliveryDocsRequired ? (
+                        <span className="text-red-500">*</span>
+                      ) : (
+                        <span className="text-xs font-normal text-ink-500">(optional for Import PO)</span>
+                      )}
                     </p>
                     <p className="text-xs text-ink-500">
-                      Attach an invoice, a challan, or both. Each attached file needs its number.
+                      {deliveryDocsRequired
+                        ? "Attach an invoice, a challan, or both. Each attached file needs its number."
+                        : "Not required for an Import PO. If you attach a file, enter its number."}
                     </p>
                   </div>
                   <div className="grid gap-4 lg:grid-cols-2">
@@ -987,7 +1002,7 @@ const ReceivedPurchaseStock = () => {
             </div>
 
             {/* Import PO: its import details documents (read-only) */}
-            {isImportPo && <ImportDocumentsPanel records={poData.importDetails} />}
+            {isImportPo && <ImportDocumentsPanel record={matchedBoeRecord} boeNo={boeNo.trim()} />}
 
             {/* Items */}
             <div className="card overflow-hidden">
@@ -1227,14 +1242,20 @@ const ReceivedPurchaseStock = () => {
                       </span>
                     </>
                   )}
-                  {isImportPo && !boeNo.trim() && (
-                    <span className="inline-flex items-center gap-1 font-semibold text-amber-700">
-                      <AlertCircle className="h-4 w-4" /> No BOE saved for this PO
+                  {isImportPo && !matchedBoeRecord && (
+                    <span
+                      className={`inline-flex items-center gap-1 font-semibold ${
+                        boeNo.trim() ? "text-red-600" : "text-amber-700"
+                      }`}
+                    >
+                      <AlertCircle className="h-4 w-4" />{" "}
+                      {boeNo.trim() ? "BOE No not found · enter the correct BOE No" : "Enter the BOE number"}
                     </span>
                   )}
                   {!documentsReady && (
                     <span className="inline-flex items-center gap-1 font-semibold text-amber-700">
-                      <Paperclip className="h-4 w-4" /> Add an invoice or challan with its number
+                      <Paperclip className="h-4 w-4" />{" "}
+                      {deliveryDocsRequired ? "Add an invoice or challan with its number" : "Enter the number for the attached file"}
                     </span>
                   )}
                   {errorCount > 0 && (
@@ -1251,7 +1272,13 @@ const ReceivedPurchaseStock = () => {
                     type="button"
                     onClick={handleSubmit}
                     disabled={isSubmitting || !documentsReady}
-                    title={documentsReady ? undefined : "Attach an invoice or a challan with its number"}
+                    title={
+                      documentsReady
+                        ? undefined
+                        : deliveryDocsRequired
+                          ? "Attach an invoice or a challan with its number"
+                          : "Enter the number for the attached file"
+                    }
                     className="btn-primary flex-1 sm:flex-none sm:px-6"
                   >
                     {isSubmitting ? (

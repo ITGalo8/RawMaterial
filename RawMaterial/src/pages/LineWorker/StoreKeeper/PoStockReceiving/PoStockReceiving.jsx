@@ -22,6 +22,27 @@ const PoTypeBadge = ({ po }) => {
   return <span className={type === "IMPORT" ? "badge-purple" : "badge-gray"}>{type}</span>;
 };
 
+// BOE numbers saved in an Import PO's import details (unique, in saved order)
+const getBoeNumbers = (po) => {
+  const type = String(po?.type ?? po?.poType ?? "").trim().toUpperCase();
+  if (type !== "IMPORT" || !Array.isArray(po?.importDetails)) return [];
+  return [...new Set(po.importDetails.map((r) => String(r?.boe_no ?? "").trim()).filter(Boolean))];
+};
+
+// "BOE: 5464…" line under the PO number of an Import PO
+const PoBoeLine = ({ po }) => {
+  const type = String(po?.type ?? po?.poType ?? "").trim().toUpperCase();
+  if (type !== "IMPORT") return null;
+  const boes = getBoeNumbers(po);
+  return boes.length ? (
+    <div className="mt-0.5 break-all text-xs font-medium text-purple-800" title={boes.join(", ")}>
+      BOE: {boes.join(", ")}
+    </div>
+  ) : (
+    <div className="mt-0.5 text-xs italic text-ink-400">BOE: not added yet</div>
+  );
+};
+
 const STATUS_TABS = [
   { key: "all", label: "All" },
   { key: "Draft", label: "Draft" },
@@ -152,6 +173,8 @@ const PoStockReceiving = () => {
       switch (searchFilter) {
         case "poNumber":
           return toText(po.poNumber).includes(term);
+        case "boe":
+          return getBoeNumbers(po).some((boe) => toText(boe).includes(term));
         case "company":
           return toText(po.companyName).includes(term);
         case "vendor":
@@ -168,6 +191,7 @@ const PoStockReceiving = () => {
         default:
           return (
             toText(po.poNumber).includes(term) ||
+            getBoeNumbers(po).some((boe) => toText(boe).includes(term)) ||
             toText(po.companyName).includes(term) ||
             toText(po.vendorName).includes(term) ||
             toText(po.status).includes(term) ||
@@ -401,6 +425,7 @@ const PoStockReceiving = () => {
               <select className="input" value={searchFilter} onChange={(e) => setSearchFilter(e.target.value)}>
                 <option value="all">All fields</option>
                 <option value="poNumber">PO Number</option>
+                <option value="boe">BOE No</option>
                 <option value="company">Company</option>
                 <option value="vendor">Vendor</option>
                 <option value="item">Item / Model / HSN</option>
@@ -545,6 +570,7 @@ const PoStockReceiving = () => {
                                 <span className="break-all font-semibold text-ink-950">{po.poNumber}</span>
                                 <PoTypeBadge po={po} />
                               </div>
+                              <PoBoeLine po={po} />
                               <div className="text-xs text-ink-500">{po.items?.length ?? 0} item(s)</div>
                             </td>
                             <td className="break-words font-medium text-ink-900">
@@ -596,6 +622,7 @@ const PoStockReceiving = () => {
                           <span className="break-all font-bold text-ink-950">{po.poNumber}</span>
                           <PoTypeBadge po={po} />
                         </div>
+                        <PoBoeLine po={po} />
                         <div className="text-xs text-ink-500">{po.items?.length ?? 0} item(s)</div>
                       </div>
 
