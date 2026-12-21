@@ -2,9 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
-  CheckCircle2,
   ChevronDown,
-  ExternalLink,
   FilePlus2,
   FileText,
   History,
@@ -13,7 +11,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import Api from "../../auth/Api";
-import { toFileUrl } from "../Contractor/helpers";
+import { ImportDocumentCards } from "../LineWorker/StoreKeeper/PoStockReceiving/ImportDocumentsPanel";
 import { formatInr, formatInrShort } from "./amount";
 
 // Lists the import details records (one per bill of entry) of one PO
@@ -152,8 +150,6 @@ const TOTAL_COLUMNS = COLUMNS.length + 3;
 // ---------- One bill of entry: a table row, plus a details row when opened ----------
 const RecordRow = ({ record, index, expanded, onToggle, selected, onSelect }) => {
   const containers = recordContainers(record);
-  const isThirdParty = isThirdPartyRecord(record);
-  const docSections = DOC_SECTIONS.filter((s) => !s.thirdPartyOnly || isThirdParty);
   const docKeys = recordDocKeys(record);
   const docCount = docKeys.filter((k) => record[k]).length;
   const rowBg = selected ? "bg-brand-50" : "bg-white group-hover:bg-ink-50";
@@ -239,47 +235,30 @@ const RecordRow = ({ record, index, expanded, onToggle, selected, onSelect }) =>
                 </div>
               </div>
 
-              {/* Documents */}
-              <div className="rounded-lg border border-ink-200 bg-white p-3">
-                <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-500">
-                  Documents ({docCount}/{docKeys.length})
-                </p>
-                <div className="space-y-3">
-                  {docSections.map((section) => (
-                    <div key={section.title}>
-                      <p className="mb-1.5 text-[11px] font-semibold text-ink-600">
-                        <FileText className="mr-1 inline h-3.5 w-3.5" />
-                        {section.title}
-                      </p>
-                      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                        {section.docs.map(([key, label]) => {
-                          const url = toFileUrl(record[key]);
-                          return url ? (
-                            <a
-                              key={key}
-                              href={url}
-                              target="_blank"
-                              rel="noreferrer"
-                              title={record[key]}
-                              className="flex items-center gap-2 rounded-md border border-green-200 bg-green-50 px-2.5 py-2 text-xs font-medium text-green-800 hover:bg-green-100"
-                            >
-                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-green-600" />
-                              <span className="min-w-0 flex-1 truncate">{label}</span>
-                              <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-                            </a>
-                          ) : (
-                            <div
-                              key={key}
-                              className="flex items-center gap-2 rounded-md border border-dashed border-ink-200 bg-white px-2.5 py-2 text-xs text-ink-400"
-                            >
-                              <span className="min-w-0 flex-1 truncate">{label}</span>
-                              <span>Not uploaded</span>
-                            </div>
-                          );
-                        })}
-                      </div>
+              {/* Documents: same cards as the receiving page */}
+              <div className="overflow-hidden rounded-xl border border-ink-200 bg-white">
+                <div className="flex flex-col gap-2 border-b border-ink-200 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                  <p className="flex items-center gap-2 text-sm font-bold text-ink-950">
+                    <FileText className="h-4 w-4 text-ink-500" /> Documents
+                  </p>
+                  <div className="flex items-center gap-3 sm:w-64">
+                    <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-ink-200">
+                      <div
+                        className={`h-full rounded-full ${docCount === docKeys.length ? "bg-green-500" : "bg-brand-400"}`}
+                        style={{ width: `${docKeys.length ? Math.round((docCount / docKeys.length) * 100) : 0}%` }}
+                      />
                     </div>
-                  ))}
+                    <span
+                      className={`text-xs font-bold tabular-nums ${
+                        docCount === docKeys.length ? "text-green-700" : "text-amber-700"
+                      }`}
+                    >
+                      {docCount}/{docKeys.length} uploaded
+                    </span>
+                  </div>
+                </div>
+                <div className="p-3">
+                  <ImportDocumentCards record={record} />
                 </div>
               </div>
 
