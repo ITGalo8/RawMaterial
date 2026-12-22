@@ -120,16 +120,20 @@ const ItemDetails = () => {
       console.log("Update successful, refreshing data...");
       
       if (updatedItemData) {
-        setItemDetails(prev => ({
-          ...prev,
-          ...updatedItemData
-        }));
-        
         setItems(prev => prev.map(item => 
           item.id === selectedItemId 
             ? { ...item, name: updatedItemData?.name, source: updatedItemData?.source }
             : item
         ));
+
+        // Show what the server actually saved, not what was typed
+        const res = await Api.get(`/common/item/details/${selectedItemId}`);
+        const saved = res?.data?.data;
+        if (saved) {
+          setItemDetails({ ...saved, source: res?.data?.source });
+        } else {
+          setItemDetails(prev => ({ ...prev, ...updatedItemData }));
+        }
       }
       
     } catch (err) {

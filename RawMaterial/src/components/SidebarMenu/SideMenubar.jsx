@@ -22,8 +22,8 @@ const linkClass = (isActive, collapsed) =>
     collapsed ? "justify-center px-0 py-2" : "px-3 py-2"
   } ${
     isActive
-      ? "bg-ink-950 text-white shadow-sm"
-      : "text-ink-700 hover:bg-ink-100 hover:text-ink-950"
+      ? "bg-brand-400 text-ink-950 font-semibold shadow-sm shadow-brand-500/20"
+      : "text-ink-600 hover:bg-ink-100 hover:text-ink-950"
   }`;
 
 const SideMenubar = ({ collapsed = false, mobileOpen = false, onToggleCollapse, onCloseMobile }) => {
@@ -47,7 +47,7 @@ const SideMenubar = ({ collapsed = false, mobileOpen = false, onToggleCollapse, 
   }, [pathname]);
 
   if (!user) {
-    return <div className="w-64 bg-white text-ink-700 h-screen p-4">Loading...</div>;
+    return <div className="w-64 bg-white text-ink-500 h-screen p-4">Loading...</div>;
   }
 
   const toggleMenu = (key) => setOpenMenus((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -100,10 +100,10 @@ const SideMenubar = ({ collapsed = false, mobileOpen = false, onToggleCollapse, 
           } ${
             hasActiveChild
               ? "bg-ink-100 text-ink-950 font-semibold"
-              : "text-ink-700 hover:bg-ink-100 hover:text-ink-950"
+              : "text-ink-600 hover:bg-ink-100 hover:text-ink-950"
           }`}
         >
-          <Icon className="text-[18px] shrink-0" />
+          <Icon className={`text-[18px] shrink-0 ${hasActiveChild ? "text-brand-600" : ""}`} />
           {!collapsed && (
             <>
               <span className="flex-1 text-left truncate">{menu.label}</span>
@@ -120,10 +120,10 @@ const SideMenubar = ({ collapsed = false, mobileOpen = false, onToggleCollapse, 
                 <NavLink
                   to={subItem.path}
                   className={({ isActive }) =>
-                    `block rounded-md px-3 py-1.5 text-[13px] transition-colors ${
+                    `relative block rounded-md px-3 py-1.5 text-[13px] transition-colors ${
                       isActive
-                        ? "bg-ink-950 text-white font-semibold"
-                        : "text-ink-600 hover:text-ink-950 hover:bg-ink-100"
+                        ? "bg-brand-50 text-ink-950 font-semibold before:absolute before:-left-[13px] before:top-1.5 before:bottom-1.5 before:w-0.5 before:rounded-full before:bg-brand-400"
+                        : "text-ink-500 hover:text-ink-950 hover:bg-ink-100"
                     }`
                   }
                   onClick={onCloseMobile}
@@ -153,26 +153,26 @@ const SideMenubar = ({ collapsed = false, mobileOpen = false, onToggleCollapse, 
 
       <aside
         className={`fixed top-0 left-0 bottom-0 z-50 h-screen shrink-0 flex flex-col
-          bg-white text-ink-950 border-r border-ink-200
+          bg-white text-ink-700 border-r border-ink-200
           transition-all duration-300 ease-in-out
           ${mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}
           ${collapsed ? "lg:w-[76px] w-72" : "w-72 lg:w-64"}`}
       >
         {/* Brand */}
-        <div className={`h-16 shrink-0 flex items-center gap-3 bg-brand-400 text-ink-950 ${collapsed ? "justify-center px-2" : "px-5"}`}>
-          <div className="h-9 w-9 rounded-lg bg-white flex items-center justify-center shrink-0 overflow-hidden">
+        <div className={`h-16 shrink-0 flex items-center gap-3 border-b border-ink-200 ${collapsed ? "justify-center px-2" : "px-5"}`}>
+          <div className="h-9 w-9 rounded-lg bg-white ring-2 ring-brand-400 flex items-center justify-center shrink-0 overflow-hidden">
             <img src="/Galo.png" alt="Galo" className="h-7 w-7 object-contain" />
           </div>
           {!collapsed && (
             <div className="leading-tight flex-1 min-w-0">
               <div className="font-bold tracking-tight text-ink-950">
-                Galo <span className="text-ink-700">Energy</span>
+                Galo <span className="text-brand-600">Energy</span>
               </div>
-              <div className="text-[11px] uppercase tracking-wider text-ink-700">Raw Material</div>
+              <div className="text-[11px] font-medium uppercase tracking-[0.14em] text-ink-400">Raw Material</div>
             </div>
           )}
           <button
-            className="lg:hidden text-ink-700 hover:text-ink-950 p-1"
+            className="lg:hidden text-ink-400 hover:text-ink-950 p-1"
             onClick={onCloseMobile}
             aria-label="Close menu"
           >
@@ -181,17 +181,17 @@ const SideMenubar = ({ collapsed = false, mobileOpen = false, onToggleCollapse, 
         </div>
 
         {/* Menu */}
-        <nav className={`flex-1 overflow-y-auto sidebar-scroll bg-white py-3 px-3`}>
+        <nav className="flex-1 overflow-y-auto sidebar-scroll py-4 px-3">
           {flatBeforeNested.length > 0 && (
             <>
-              {!collapsed && <p className="px-3 mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-500">Menu</p>}
+              {!collapsed && <p className="px-3 mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-400">Menu</p>}
               <ul className="space-y-0.5">{flatBeforeNested.map(renderFlatItem)}</ul>
             </>
           )}
           {visibleNested.length > 0 && (
             <>
               {!collapsed ? (
-                <p className="px-3 mt-4 mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-500">Modules</p>
+                <p className="px-3 mt-5 mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-400">Modules</p>
               ) : (
                 <div className="my-3 border-t border-ink-200" />
               )}
@@ -210,7 +210,7 @@ const SideMenubar = ({ collapsed = false, mobileOpen = false, onToggleCollapse, 
         </nav>
 
         {/* Footer: user, password, logout */}
-        <div className="border-t border-ink-200 bg-white p-2.5 space-y-1">
+        <div className="border-t border-ink-200 p-2.5 space-y-1">
           {/* Shown to every role */}
           <NavLink
             to="change-password"
@@ -222,21 +222,21 @@ const SideMenubar = ({ collapsed = false, mobileOpen = false, onToggleCollapse, 
             {!collapsed && <span>Change Password</span>}
           </NavLink>
 
-          <div className={`flex items-center gap-3 rounded-xl bg-ink-100 p-2 ${collapsed ? "flex-col" : ""}`}>
-            <div className="h-9 w-9 rounded-full bg-ink-950 text-white font-bold text-sm flex items-center justify-center shrink-0">
+          <div className={`flex items-center gap-3 rounded-xl bg-ink-50 ring-1 ring-inset ring-ink-200 p-2 ${collapsed ? "flex-col" : ""}`}>
+            <div className="h-9 w-9 rounded-full bg-brand-400 text-ink-950 font-bold text-sm flex items-center justify-center shrink-0">
               {getInitials(user.name || user.email)}
             </div>
             {!collapsed && (
               <div className="flex-1 min-w-0">
-                <div className="text-sm font-semibold truncate">{user.name || user.email}</div>
-                <div className="text-xs text-ink-500 capitalize truncate">{roleLabel}</div>
+                <div className="text-sm font-semibold text-ink-950 truncate">{user.name || user.email}</div>
+                <div className="text-xs text-ink-400 capitalize truncate">{roleLabel}</div>
               </div>
             )}
             <button
               onClick={logout}
               title="Logout"
               aria-label="Logout"
-              className="h-8 w-8 rounded-lg flex items-center justify-center text-ink-600 hover:text-white hover:bg-red-500 transition-colors"
+              className="h-8 w-8 rounded-lg flex items-center justify-center text-ink-500 hover:text-white hover:bg-red-500 transition-colors"
             >
               <FaSignOutAlt />
             </button>
@@ -244,7 +244,7 @@ const SideMenubar = ({ collapsed = false, mobileOpen = false, onToggleCollapse, 
 
           {/* Collapse toggle (desktop only) */}
           <button
-            className="hidden lg:flex w-full items-center justify-center gap-2 py-1.5 text-xs text-ink-500 hover:text-ink-950 transition-colors"
+            className="hidden lg:flex w-full items-center justify-center gap-2 rounded-lg py-1.5 text-xs text-ink-500 hover:bg-ink-100 hover:text-ink-950 transition-colors"
             onClick={onToggleCollapse}
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           >

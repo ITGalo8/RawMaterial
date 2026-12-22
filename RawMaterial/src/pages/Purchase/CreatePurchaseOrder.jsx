@@ -63,6 +63,10 @@ const Spinner = () => (
   </span>
 );
 
+// Description of an item from /purchase/items: description first, itemDetail when description is empty
+const getItemOptionDescription = (item) =>
+  String(item?.description ?? "").trim() || String(item?.itemDetail ?? "").trim();
+
 const CreatePurchaseOrder = () => {
   const location = useLocation();
   // Prevents creating the same PO twice on double / repeated clicks
@@ -927,6 +931,7 @@ const CreatePurchaseOrder = () => {
     return itemList.filter(
       (item) =>
         item.name.toLowerCase().includes(query.toLowerCase()) ||
+        getItemOptionDescription(item).toLowerCase().includes(query.toLowerCase()) ||
         (item.hsnCode &&
           String(item.hsnCode).toLowerCase().includes(query.toLowerCase())) ||
         (item.modelNumber &&
@@ -1878,6 +1883,12 @@ const CreatePurchaseOrder = () => {
                               }`}
                             />
                           </button>
+                          {/* Description of the chosen item, from /purchase/items */}
+                          {selected && getItemOptionDescription(selected) && (
+                            <p className="mt-1 whitespace-pre-line break-words text-xs text-ink-500">
+                              {getItemOptionDescription(selected)}
+                            </p>
+                          )}
 
                           {openItemDropdown === item.id && (
                             <div className="absolute z-50 mt-1 w-full overflow-hidden rounded-lg border border-ink-200 bg-white shadow-pop animate-slideDown">
@@ -1937,8 +1948,13 @@ const CreatePurchaseOrder = () => {
                                           </span>
                                         )}
                                       </div>
-                                      {itemOption.itemDetail && (
-                                        <div className="mt-1 truncate text-xs text-ink-500">{itemOption.itemDetail}</div>
+                                      {getItemOptionDescription(itemOption) && (
+                                        <div
+                                          className="mt-1 line-clamp-2 whitespace-pre-line break-words text-xs text-ink-500"
+                                          title={getItemOptionDescription(itemOption)}
+                                        >
+                                          {getItemOptionDescription(itemOption)}
+                                        </div>
                                       )}
                                     </button>
                                     );

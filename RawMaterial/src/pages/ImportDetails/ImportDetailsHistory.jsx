@@ -36,6 +36,8 @@ const DOC_SECTIONS = [
       ["hss_aggrement_doc", "HSS Agreement"],
       ["hss_invoice_doc", "HSS Invoice"],
       ["hss_insurance_doc", "HSS Insurance"],
+      ["hss_sales_letter", "HSS Sales Letter"],
+      ["hss_purchase_letter", "HSS Purchase Letter"],
     ],
   },
   {
@@ -144,19 +146,20 @@ const COLUMNS = [
   ],
   ["Created By", (r) => r.created_by_user?.name || "—"],
 ];
-// expand + select + # + data columns
+// expand + # + data columns + action
 const TOTAL_COLUMNS = COLUMNS.length + 3;
 
 // ---------- One bill of entry: a table row, plus a details row when opened ----------
-const RecordRow = ({ record, index, expanded, onToggle, selected, onSelect, detailWidth }) => {
+const RecordRow = ({ record, index, expanded, onToggle, onUpdate, detailWidth }) => {
   const containers = recordContainers(record);
   const docKeys = recordDocKeys(record);
   const docCount = docKeys.filter((k) => record[k]).length;
-  const rowBg = selected ? "bg-brand-50" : "bg-white group-hover:bg-ink-50";
+  const rowBg = expanded ? "bg-brand-50" : "bg-white group-hover:bg-ink-50";
 
   return (
     <>
-      <tr onClick={onSelect} className="group cursor-pointer">
+      {/* Clicking a row opens its containers and documents */}
+      <tr onClick={onToggle} className="group cursor-pointer">
         <td className={`sticky left-0 z-10 px-2 py-2.5 ${rowBg}`}>
           <button
             type="button"
@@ -172,23 +175,28 @@ const RecordRow = ({ record, index, expanded, onToggle, selected, onSelect, deta
             <ChevronDown className={`h-4 w-4 transition-transform ${expanded ? "rotate-180" : ""}`} />
           </button>
         </td>
-        <td className={`px-2 py-2.5 ${rowBg}`}>
-          <input
-            type="radio"
-            name="import_detail"
-            checked={selected}
-            onChange={onSelect}
-            onClick={(e) => e.stopPropagation()}
-            className="h-4 w-4 accent-ink-950"
-            aria-label={`Select BOE ${record.boe_no}`}
-          />
-        </td>
         <td className={`px-3 py-2.5 text-ink-500 ${rowBg}`}>{index + 1}</td>
         {COLUMNS.map(([header, render, cls]) => (
           <td key={header} className={`whitespace-nowrap px-3 py-2.5 text-ink-900 ${cls || ""} ${rowBg}`}>
             {render(record)}
           </td>
         ))}
+        {/* Update action: last column, pinned to the right edge */}
+        <td
+          className={`sticky right-0 z-10 whitespace-nowrap px-3 py-2 shadow-[-8px_0_12px_-10px_rgba(11,11,10,0.25)] ${rowBg}`}
+        >
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onUpdate();
+            }}
+            className="btn-dark btn-sm"
+            title={`Update BOE ${record.boe_no}`}
+          >
+            <Pencil className="h-3.5 w-3.5" /> Update Details
+          </button>
+        </td>
       </tr>
 
       {expanded && (
@@ -281,7 +289,7 @@ const RecordRow = ({ record, index, expanded, onToggle, selected, onSelect, deta
 };
 
 // /import-details/:poId -> the PO's import details history, with
-// "Add Import Details" (add a new bill of entry) and "Update Details" (edit the selected record)
+// "Add Import Details" (add a new bill of entry) and "Update Details" at the end of every record
 const ImportDetailsHistory = () => {
   const { poId } = useParams();
   const { state } = useLocation();
@@ -291,7 +299,6 @@ const ImportDetailsHistory = () => {
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [selectedId, setSelectedId] = useState(null);
   const [expanded, setExpanded] = useState({}); // record id -> open
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -317,8 +324,6 @@ const ImportDetailsHistory = () => {
         if (cancelled) return;
         const list = toList(res?.data).filter((r) => r?.id != null);
         setRecords(list);
-        // With a single record it is selected for Update Details
-        if (list.length === 1) setSelectedId(list[0].id);
       } catch (err) {
         console.error("Error fetching import details history:", err);
         if (!cancelled) setError(err?.response?.data?.message || "Failed to load import details history");
@@ -332,11 +337,10 @@ const ImportDetailsHistory = () => {
     };
   }, [poId, reloadKey]);
 
-  const selectedRecord = records.find((r) => String(r.id) === String(selectedId)) || null;
   const allExpanded = records.length > 0 && records.every((r) => expanded[r.id]);
 
   const openNew = () => navigate(`/import-details/${poId}/new`, { state: { poNumber } });
-  const openUpdate = (record = selectedRecord) => {
+  const openUpdate = (record) => {
     if (!record?.id) return;
     navigate(`/import-details/${poId}/edit`, { state: { poNumber, record } });
   };
@@ -367,22 +371,12 @@ const ImportDetailsHistory = () => {
             <button type="button" onClick={openNew} className="btn-primary">
               <FilePlus2 className="h-4 w-4" /> Add Import Details
             </button>
-            <button
-              type="button"
-              onClick={() => openUpdate()}
-              disabled={!selectedRecord}
-              title={selectedRecord ? `Update BOE ${selectedRecord.boe_no}` : "Select a bill of entry below first"}
-              className="btn-dark"
-            >
-              <Pencil className="h-4 w-4" /> Update Details
-            </button>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="flex items-center gap-2 text-sm font-bold text-ink-950">
             <History className="h-4 w-4 text-ink-500" /> History
-            {selectedRecord && <span className="badge-dark">Selected: BOE {selectedRecord.boe_no}</span>}
           </h3>
           <div className="flex gap-2">
             {records.length > 1 && (
@@ -422,16 +416,16 @@ const ImportDetailsHistory = () => {
           <div className="card overflow-hidden">
             <div className="overflow-x-auto" ref={setTableScrollEl}>
               <table className="w-full text-sm">
-                <thead className="bg-ink-950 text-left text-[11px] font-semibold uppercase tracking-wider text-brand-400">
+                <thead className="border-b border-ink-200 bg-ink-50 text-left text-[11px] font-semibold uppercase tracking-wider text-ink-500">
                   <tr>
-                    <th className="sticky left-0 z-10 w-10 bg-ink-950 px-2 py-3" aria-label="Details" />
-                    <th className="w-10 px-2 py-3" aria-label="Select" />
+                    <th className="sticky left-0 z-10 w-10 bg-ink-50 px-2 py-3" aria-label="Details" />
                     <th className="px-3 py-3">#</th>
                     {COLUMNS.map(([header, , cls]) => (
                       <th key={header} className={`whitespace-nowrap px-3 py-3 ${cls || ""}`}>
                         {header}
                       </th>
                     ))}
+                    <th className="sticky right-0 z-10 bg-ink-50 px-3 py-3 text-center">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-ink-100">
@@ -442,8 +436,7 @@ const ImportDetailsHistory = () => {
                       index={index}
                       expanded={!!expanded[record.id]}
                       onToggle={() => setExpanded((prev) => ({ ...prev, [record.id]: !prev[record.id] }))}
-                      selected={String(record.id) === String(selectedId)}
-                      onSelect={() => setSelectedId(record.id)}
+                      onUpdate={() => openUpdate(record)}
                       detailWidth={detailWidth}
                     />
                   ))}
@@ -451,8 +444,8 @@ const ImportDetailsHistory = () => {
               </table>
             </div>
             <p className="border-t border-ink-100 px-4 py-2 text-xs text-ink-500">
-              Click a row to select it for <span className="font-semibold">Update Details</span> · use the arrow to see
-              its containers and documents · scroll sideways for more columns
+              Click a row to see its containers and documents · <span className="font-semibold">Update Details</span> is
+              at the end of every row · scroll sideways for more columns
             </p>
           </div>
         )}
