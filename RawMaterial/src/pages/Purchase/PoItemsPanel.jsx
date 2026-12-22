@@ -56,12 +56,15 @@ const ReceiptInfo = ({ row, formatDate }) =>
     <span className="text-xs italic text-ink-400">Not received yet</span>
   );
 
-const StatTile = ({ label, value, sub, tone = "text-ink-950" }) => (
-  <div className="rounded-lg border border-ink-200 bg-white px-3 py-2">
-    <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-500">{label}</p>
-    <p className={`mt-0.5 text-base font-bold tabular-nums ${tone}`}>{value}</p>
-    {sub && <p className="text-[11px] text-ink-500">{sub}</p>}
-  </div>
+// One compact figure in the summary strip
+const Stat = ({ label, value, tone = "text-ink-950", title }) => (
+  <span
+    title={title}
+    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md bg-white px-2 py-1 text-xs text-ink-500 ring-1 ring-inset ring-ink-200"
+  >
+    <span className={`font-bold tabular-nums ${tone}`}>{value}</span>
+    {label}
+  </span>
 );
 
 const ItemCard = ({ row, seq, formatDate }) => {
@@ -72,11 +75,6 @@ const ItemCard = ({ row, seq, formatDate }) => {
         <p className="min-w-0 break-words text-sm font-semibold leading-snug text-ink-950">
           <span className="mr-1.5 text-ink-400">{seq}.</span>
           {row.itemName}
-          {row.serialNo != null && (
-            <span className="mt-1 block w-fit rounded-md bg-brand-50 px-1.5 py-0.5 text-[11px] font-semibold text-ink-800 ring-1 ring-inset ring-brand-200 tabular-nums">
-              Serial No: {row.serialNo}
-            </span>
-          )}
         </p>
         <StateChip state={state} />
       </div>
@@ -115,7 +113,10 @@ const ItemCard = ({ row, seq, formatDate }) => {
  * rows (sorted by serialNo): [{ id, serialNo, itemName, itemDetail, unit, quantity, receivedQty, goodQty, damagedQty, receivedDate, vehicleNumber, receivedBy }]
  * compact: always use item cards (for narrow places such as the mobile PO cards).
  */
-const PoItemsPanel = ({ rows, formatDate, onClose, compact = false, scroll = false }) => {
+// scroll: the item list gets its own fixed-height scroll area.
+// fill:   the panel fills its (flex column) parent's height; only the item rows scroll and the
+//         table header stays on top.
+const PoItemsPanel = ({ rows, formatDate, onClose, compact = false, scroll = false, fill = false }) => {
   const stats = useMemo(() => {
     const fully = rows.filter((r) => r.quantity > 0 && r.receivedQty >= r.quantity).length;
     const pending = rows.filter((r) => r.receivedQty <= 0).length;
@@ -139,31 +140,34 @@ const PoItemsPanel = ({ rows, formatDate, onClose, compact = false, scroll = fal
   }, [rows, query]);
 
   return (
-    <div className="rounded-xl border border-brand-200 bg-ink-50/60 animate-slideDown">
-      {/* Summary + search */}
-      <div className="space-y-3 border-b border-ink-200 p-3">
-        <div className={`grid gap-2 ${compact ? "grid-cols-2" : "grid-cols-2 lg:grid-cols-4"}`}>
-          <StatTile label="Items" value={rows.length} sub="on this PO" />
-          <StatTile label="Fully received" value={`${stats.fully}/${rows.length}`} sub={`${stats.pending} not started`} tone="text-green-700" />
-          <StatTile
-            label="Damaged qty"
-            value={fmtQty(stats.damaged)}
-            sub="across all receipts"
-            tone={stats.damaged > 0 ? "text-red-700" : "text-ink-950"}
+    <div className={`rounded-xl border border-brand-200 bg-ink-50/60 animate-slideDown ${fill ? "flex min-h-0 flex-1 flex-col overflow-hidden" : ""}`}>
+      {/* Summary (one slim strip) + search */}
+      <div className={`flex shrink-0 flex-col gap-2 border-b border-ink-200 p-3 ${compact ? "" : "lg:flex-row lg:items-center lg:gap-3"}`}>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Stat label="items" value={rows.length} />
+          <Stat
+            label="fully received"
+            value={`${stats.fully}/${rows.length}`}
+            tone="text-green-700"
+            title={`${stats.pending} not started`}
           />
-          <div className="rounded-lg border border-ink-200 bg-white px-3 py-2">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-500">Progress</p>
-            <p className="mt-0.5 text-base font-bold tabular-nums text-ink-950">{stats.progress}%</p>
-            <div className="mt-1">
+          <Stat label="not started" value={stats.pending} tone={stats.pending > 0 ? "text-orange-700" : "text-ink-950"} />
+          <Stat label="damaged qty" value={fmtQty(stats.damaged)} tone={stats.damaged > 0 ? "text-red-700" : "text-ink-950"} />
+          <span
+            className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-white px-2 py-1 text-xs text-ink-500 ring-1 ring-inset ring-ink-200"
+            title="Average received across items"
+          >
+            <span className="w-16">
               <ProgressBar
                 value={stats.progress}
                 barClass={stats.progress >= 100 ? "bg-green-500" : stats.progress > 0 ? "bg-blue-500" : "bg-ink-300"}
               />
-            </div>
-          </div>
+            </span>
+            <span className="font-bold tabular-nums text-ink-950">{stats.progress}%</span>
+          </span>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
           <div className="relative flex-1">
             <HiSearch className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
             <input
@@ -202,7 +206,15 @@ const PoItemsPanel = ({ rows, formatDate, onClose, compact = false, scroll = fal
       </div>
 
       {/* Items (scroll: give the list its own fixed-height scroll area) */}
-      <div className={scroll ? "max-h-[520px] overflow-y-auto" : ""}>
+      <div
+        className={
+          scroll
+            ? "relative max-h-[520px] overflow-y-auto"
+            : fill
+              ? "relative min-h-0 flex-1 overflow-y-auto overscroll-contain"
+              : ""
+        }
+      >
         {!compact && (
           <div className="hidden md:block">
             <table className="w-full table-fixed bg-white text-[13px]">
@@ -215,7 +227,7 @@ const PoItemsPanel = ({ rows, formatDate, onClose, compact = false, scroll = fal
                 <col className="w-[84px]" />
                 <col className="w-[200px]" />
               </colgroup>
-              <thead className={scroll ? "sticky top-0 z-10 bg-white" : "bg-white"}>
+              <thead className={scroll || fill ? "sticky top-0 z-10 bg-white shadow-[0_1px_0_#E2E2DE]" : "bg-white"}>
                 <tr className="border-b border-ink-200 text-left text-[11px] font-semibold uppercase tracking-wider text-ink-500">
                   <th className="px-4 py-2.5">#</th>
                   <th className="px-3 py-2.5">Item</th>
@@ -234,11 +246,6 @@ const PoItemsPanel = ({ rows, formatDate, onClose, compact = false, scroll = fal
                       <td className="px-4 py-3 text-xs font-medium text-ink-400 tabular-nums">{seq}</td>
                       <td className="px-3 py-3">
                         <p className="break-words font-semibold leading-snug text-ink-950">{row.itemName}</p>
-                        {row.serialNo != null && (
-                          <span className="mt-1 inline-flex items-center rounded-md bg-brand-50 px-1.5 py-0.5 text-[11px] font-semibold text-ink-800 ring-1 ring-inset ring-brand-200 tabular-nums">
-                            Serial No: {row.serialNo}
-                          </span>
-                        )}
                         {row.itemDetail && (
                           <p className="mt-1 whitespace-pre-line break-words text-xs leading-snug text-ink-600">{row.itemDetail}</p>
                         )}

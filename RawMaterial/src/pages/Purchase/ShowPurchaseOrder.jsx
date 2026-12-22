@@ -35,6 +35,8 @@ import { AiOutlineSync } from "react-icons/ai";
 import { FaCloudDownloadAlt } from "react-icons/fa";
 import { FiSend } from "react-icons/fi";
 import { withSerialNos } from "../../utils/poSerialNo";
+import PoItemsPanel from "./PoItemsPanel";
+import { buildItemReceiptRows } from "./poItemRows";
 
 // Order PO items by their saved serial number so the edit form shows them in PO order.
 // Items without a serial number keep their original API order (stable sort).
@@ -61,11 +63,25 @@ const getDescriptionRows = (text) => {
 const ITEM_RESULT_LIMIT = 100;
 // Update PO opens as a modal up to this many items, full screen above it
 const UPDATE_MODAL_MAX_ITEMS = 10;
+// PO items open in a modal up to this many items, on their own page above it
+const ITEMS_MODAL_MAX = 10;
+
+// Filters, page and page size are kept for this browser tab (sessionStorage), so opening the
+// items page or another screen and coming back shows the same list. Clear filters removes them.
+const FILTERS_KEY = "showPurchaseOrders.filters";
+const readSavedFilters = () => {
+  try {
+    return JSON.parse(sessionStorage.getItem(FILTERS_KEY) || "{}") || {};
+  } catch {
+    return {};
+  }
+};
 
 const getItemOptionDescription = (item) =>
   String(item?.description ?? "").trim() || String(item?.itemDetail ?? "").trim();
 
 const ShowPurchaseOrder = () => {
+  const [savedFilters] = useState(readSavedFilters); // read once, on open
   // State variables
   const [companies, setCompanies] = useState([]);
   const [purchaseOrders, setPurchaseOrders] = useState([]);
@@ -78,7 +94,7 @@ const ShowPurchaseOrder = () => {
   const [emailLoading, setEmailLoading] = useState(false);
   const [approvalLoading, setApprovalLoading] = useState(false);
   const [uploadLoading, setUploadLoading] = useState(false);
-  const [selectedCompany, setSelectedCompany] = useState("");
+  const [selectedCompany, setSelectedCompany] = useState(savedFilters.selectedCompany || "");
   const [selectedOrder, setSelectedOrder] = useState("");
   const [showUpdateForm, setShowUpdateForm] = useState(false);
   // More than UPDATE_MODAL_MAX_ITEMS items -> full-screen page; otherwise a modal
@@ -111,10 +127,33 @@ const ShowPurchaseOrder = () => {
   const [loadingItems, setLoadingItems] = useState({});
   // PO whose items popup is open (from the list's Items button)
   // Items open on their own page; the PO (with receipts) goes along so the page needn't refetch
-  const openItemsPage = (po) =>
+  const goToItemsPage = (po) =>
     navigate(`/purchase-order-items/${po.id}`, {
       state: { po, statusLabel: getStatusLabel(po.status), statusClass: getStatusColor(po.status) },
     });
+  // Up to ITEMS_MODAL_MAX items: show them in a modal; more: open the items page
+  const [itemsModalPo, setItemsModalPo] = useState(null);
+  const itemsModalRows = useMemo(() => buildItemReceiptRows(itemsModalPo), [itemsModalPo]);
+  const openItemsPage = (po) => {
+    if ((po?.items?.length || 0) <= ITEMS_MODAL_MAX) setItemsModalPo(po);
+    else goToItemsPage(po);
+  };
+  // Items modal: Esc closes it (unless clearing the search box), page behind does not scroll
+  useEffect(() => {
+    if (!itemsModalPo) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key !== "Escape") return;
+      if (e.target instanceof HTMLInputElement && e.target.value) return;
+      setItemsModalPo(null);
+    };
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [itemsModalPo]);
   const [invoiceData, setInvoiceData] = useState({
     invoiceNumber: "",
     invoiceFile: null,
@@ -126,7 +165,7 @@ const ShowPurchaseOrder = () => {
 
   // Pagination states
   const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage, setItemsPerPage] = useState(10);
+  const [itemsPerPage, setItemsPerPage] = useState(savedFilters.itemsPerPage || 25);
   const [totalItems, setTotalItems] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
 
@@ -160,10 +199,11 @@ const ShowPurchaseOrder = () => {
   const [unitsLoading, setUnitsLoading] = useState(false);
 
   // Search states
-  const [vendor, setVendor] = useState("");
-  const [poNumber, setPoNumber] = useState("");
-  const [itemNameSearch, setItemNameSearch] = useState("");
-  const [typeFilter, setTypeFilter] = useState(""); // "" (all) | "DOMESTIC" | "IMPORT"
+  // One search box for PO number, vendor and item name (see poSearch)
+  const [searchText, setSearchText] = useState(savedFilters.searchText || "");
+  const [matchedField, setMatchedField] = useState(savedFilters.matchedField || null); // field the last search matched on
+  const matchedFieldRef = useRef(savedFilters.matchedField || null); // same, read by pagination / refresh calls
+  const [typeFilter, setTypeFilter] = useState(savedFilters.typeFilter || ""); // "" (all) | "DOMESTIC" | "IMPORT"
   const [srcBtnDisabled, setSrcBtnDisabled] = useState(false);
   const [poListing, setPoListing] = useState([]);
   const [actionMenu, setActionMenu] = useState(null);
@@ -1440,69 +1480,89 @@ const ShowPurchaseOrder = () => {
     return statusOption ? statusOption.label : status;
   };
 
-  const poSearch = async (page = 1, limit = itemsPerPage) => {
-    setSrcBtnDisabled(true);
+  // One page of the PO list. field: "poNumber" | "vendor" | "itemName" | null (no text search)
+  const fetchPoPage = async (field, term, page, limit) => {
     const API_URL = "/purchase/purchase-orders/show?";
-    let queryParams = [];
-
-    if (poNumber) queryParams.push(`poNumber=${encodeURIComponent(poNumber)}`);
-    if (selectedCompany)
-      queryParams.push(`company=${encodeURIComponent(selectedCompany)}`);
-    if (vendor) queryParams.push(`vendor=${encodeURIComponent(vendor)}`);
-    const itemTerm = itemNameSearch.trim();
-    if (itemTerm) queryParams.push(`itemName=${encodeURIComponent(itemTerm)}`);
+    const queryParams = [];
+    if (field && term) queryParams.push(`${field}=${encodeURIComponent(term)}`);
+    if (selectedCompany) queryParams.push(`company=${encodeURIComponent(selectedCompany)}`);
     if (typeFilter) queryParams.push(`type=${encodeURIComponent(typeFilter)}`);
-
     queryParams.push(`page=${page}`);
     queryParams.push(`limit=${limit}`);
 
-    const finalURL = API_URL + queryParams.join("&");
+    const response = await Api.get(API_URL + queryParams.join("&"));
+    if (!(response && response.data && response.data.success)) return null;
 
+    const mappedData = response.data.data.map((po) => ({
+      id: po.id,
+      poNumber: po.poNumber,
+      poDate: po.poDate,
+      // "DOMESTIC" | "IMPORT" — import POs get the Import Details page
+      type: String(po.type ?? po.poType ?? "").toUpperCase(),
+      companyName: po.companyName,
+      vendorName: po.vendorName,
+      items: po.items || [],
+      receipts: po.receipts || [],
+      status: po.status,
+      expectedDeliveryDate: po.expectedDeliveryDate,
+      currency: po.currency,
+      foreignGrandTotal: po.foreignGrandTotal,
+      grandTotal: po.grandTotal,
+      displayGrandTotal: po.displayGrandTotal,
+      // Set when this PO was created by a transfer — hides "Transfer Po"
+      source_po_id: po.source_po_id ?? po.sourcePoId ?? null,
+      // Set when this PO has already been transferred to other warehouses
+      is_transfer: po.is_transfer === true || po.is_transfer === 1 || po.is_transfer === "true",
+      transferredTo: Array.isArray(po.transferredTo) ? po.transferredTo : [],
+    }));
+
+    // Fallback: also filter by item name on the client, in case the backend ignores itemName
+    const t = field === "itemName" ? term.toLowerCase() : "";
+    const byItem = t
+      ? mappedData.filter((po) =>
+          po.items.some((it) =>
+            [it?.name, it?.itemName, it?.item_name]
+              .filter(Boolean)
+              .some((n) => String(n).toLowerCase().includes(t)),
+          ),
+        )
+      : mappedData;
+    // Same fallback for the type filter
+    const list = typeFilter ? byItem.filter((po) => po.type === typeFilter) : byItem;
+    return {
+      list,
+      total: response.data.pagination?.total || 0,
+      totalPages: response.data.pagination?.totalPages || 1,
+    };
+  };
+
+  // The API filters poNumber, vendor and itemName separately (all must match), so one
+  // search box can't send all three. A new search (fresh) tries PO number, then vendor,
+  // then item name, and keeps the first that finds POs; paging reuses that field.
+  const SEARCH_FIELDS = ["poNumber", "vendor", "itemName"];
+  const poSearch = async (page = 1, limit = itemsPerPage, { fresh = false } = {}) => {
+    setSrcBtnDisabled(true);
+    const term = searchText.trim();
     try {
-      const response = await Api.get(finalURL);
-
-      if (response && response.data && response.data.success) {
-        const mappedData = response.data.data.map((po) => ({
-          id: po.id,
-          poNumber: po.poNumber,
-          poDate: po.poDate,
-          // "DOMESTIC" | "IMPORT" — import POs get the Import Details page
-          type: String(po.type ?? po.poType ?? "").toUpperCase(),
-          companyName: po.companyName,
-          vendorName: po.vendorName,
-          items: po.items || [],
-          receipts: po.receipts || [],
-          status: po.status,
-          expectedDeliveryDate: po.expectedDeliveryDate,
-          currency: po.currency,
-          foreignGrandTotal: po.foreignGrandTotal,
-          grandTotal: po.grandTotal,
-          displayGrandTotal: po.displayGrandTotal,
-          // Set when this PO was created by a transfer — hides "Transfer Po"
-          source_po_id: po.source_po_id ?? po.sourcePoId ?? null,
-          // Set when this PO has already been transferred to other warehouses
-          is_transfer: po.is_transfer === true || po.is_transfer === 1 || po.is_transfer === "true",
-          transferredTo: Array.isArray(po.transferredTo) ? po.transferredTo : [],
-        }));
-
-        // Fallback: also filter by item name on the client, in case the
-        // backend ignores the itemName param.
-        const term = itemTerm.toLowerCase();
-        const byItem = term
-          ? mappedData.filter((po) =>
-              po.items.some((it) =>
-                [it?.name, it?.itemName, it?.item_name]
-                  .filter(Boolean)
-                  .some((n) => String(n).toLowerCase().includes(term)),
-              ),
-            )
-          : mappedData;
-        // Same fallback for the type filter
-        const finalData = typeFilter ? byItem.filter((po) => po.type === typeFilter) : byItem;
-
-        setPoListing(finalData);
-        setTotalItems(response.data.pagination?.total || 0);
-        setTotalPages(response.data.pagination?.totalPages || 1);
+      let result = null;
+      let field = null;
+      if (!term) {
+        result = await fetchPoPage(null, "", page, limit);
+      } else {
+        const known = !fresh && matchedFieldRef.current;
+        for (const f of known ? [known] : SEARCH_FIELDS) {
+          field = f;
+          result = await fetchPoPage(f, term, page, limit);
+          if (result && result.total > 0) break;
+        }
+      }
+      const found = term && result && result.total > 0 ? field : null;
+      matchedFieldRef.current = found;
+      setMatchedField(found);
+      if (result) {
+        setPoListing(result.list);
+        setTotalItems(result.total);
+        setTotalPages(result.totalPages);
         setCurrentPage(page);
       }
     } catch (error) {
@@ -1545,8 +1605,22 @@ const ShowPurchaseOrder = () => {
     fetchWarehouses();
     fetchUnits();
     fetchVendors();
-    poSearch(1);
+    // Reopen on the saved page with the saved filters
+    if (savedFilters.selectedCompany) fetchPurchaseOrders(savedFilters.selectedCompany);
+    poSearch(savedFilters.currentPage || 1);
   }, []);
+
+  // Keep the filters for this tab until the user clears them
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(
+        FILTERS_KEY,
+        JSON.stringify({ searchText, selectedCompany, typeFilter, matchedField, currentPage, itemsPerPage }),
+      );
+    } catch {
+      // storage blocked: filters just won't be remembered
+    }
+  }, [searchText, selectedCompany, typeFilter, matchedField, currentPage, itemsPerPage]);
 
   useEffect(() => {
     if (formData.currency === "INR") {
@@ -1565,13 +1639,11 @@ const ShowPurchaseOrder = () => {
       selectedOrderDetails.currency === "CNY" ||
       selectedOrderDetails.currency === "AED");
 
-  const hasFilters = poNumber || selectedCompany || vendor || itemNameSearch || typeFilter;
+  const hasFilters = searchText || selectedCompany || typeFilter;
 
   const clearFilters = () => {
-    setPoNumber("");
+    setSearchText("");
     setSelectedCompany("");
-    setVendor("");
-    setItemNameSearch("");
     setTypeFilter("");
   };
 
@@ -1735,23 +1807,24 @@ const ShowPurchaseOrder = () => {
   );
 
   return (
-    <div className="p-4 sm:p-6">
-      <div className="mx-auto max-w-[1600px] space-y-5">
-        {/* Search Section */}
+    <div className="p-4 sm:p-6 xl:flex xl:h-[calc(100vh-4rem)] xl:flex-col">
+      <div className="mx-auto w-full max-w-[1600px] space-y-3 xl:flex xl:min-h-0 xl:flex-1 xl:flex-col">
+        {/* Search Section: one slim row (labels kept for screen readers only) */}
         <form
-          className="card p-4"
+          className="card p-2.5"
           onSubmit={(e) => {
             e.preventDefault();
-            poSearch(1);
+            poSearch(1, itemsPerPage, { fresh: true });
           }}
         >
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,0.7fr)_repeat(4,minmax(0,1fr))_auto] lg:items-end">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,0.6fr)_minmax(0,2fr)_minmax(0,1fr)_auto] lg:items-center">
             <div>
-              <label className="label">Type</label>
+              <label className="sr-only" htmlFor="po-type-filter">Type</label>
               <select
+                id="po-type-filter"
                 value={typeFilter}
                 onChange={(e) => setTypeFilter(e.target.value)}
-                className="input"
+                className="input h-9 min-h-0 py-0 text-sm"
                 name="type"
               >
                 <option value="">All types</option>
@@ -1759,27 +1832,32 @@ const ShowPurchaseOrder = () => {
                 <option value="IMPORT">IMPORT</option>
               </select>
             </div>
-            <div>
-              <label className="label">PO Number</label>
+            {/* One box: PO number, vendor or item name */}
+            <div className="sm:order-first sm:col-span-2 lg:order-none lg:col-span-1">
+              <label className="sr-only" htmlFor="po-search">Search by PO number, vendor or item name</label>
               <div className="relative">
-                <HiDocumentText className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
+                <HiSearch className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
                 <input
-                  value={poNumber}
-                  onChange={(e) => setPoNumber(e.target.value)}
-                  placeholder="e.g. PO-1024"
-                  className="input pl-9"
-                  name="poNumber"
+                  id="po-search"
+                  type="search"
+                  value={searchText}
+                  onChange={(e) => setSearchText(e.target.value)}
+                  placeholder="Search by PO number, vendor or item name"
+                  className="input h-9 min-h-0 py-0 pl-9 text-sm"
+                  name="search"
+                  autoComplete="off"
                 />
               </div>
             </div>
             <div>
-              <label className="label">Company</label>
+              <label className="sr-only" htmlFor="po-company-filter">Company</label>
               <div className="relative">
                 <HiOfficeBuilding className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
                 <select
+                  id="po-company-filter"
                   value={selectedCompany}
                   onChange={(e) => handleCompanyChange(e.target.value)}
-                  className="input pl-9"
+                  className="input h-9 min-h-0 py-0 pl-9 text-sm"
                   disabled={loading}
                 >
                   <option value="">All companies</option>
@@ -1791,34 +1869,8 @@ const ShowPurchaseOrder = () => {
                 </select>
               </div>
             </div>
-            <div>
-              <label className="label">Vendor</label>
-              <div className="relative">
-                <HiUserGroup className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
-                <input
-                  value={vendor}
-                  onChange={(e) => setVendor(e.target.value)}
-                  placeholder="Vendor name"
-                  className="input pl-9"
-                  name="vendor"
-                />
-              </div>
-            </div>
-            <div>
-              <label className="label">Item Name</label>
-              <div className="relative">
-                <HiSearch className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
-                <input
-                  value={itemNameSearch}
-                  onChange={(e) => setItemNameSearch(e.target.value)}
-                  placeholder="e.g. 10 Panel Pillar"
-                  className="input pl-9"
-                  name="itemName"
-                />
-              </div>
-            </div>
             <div className="flex gap-2 sm:col-span-2 lg:col-span-1">
-              <button type="submit" disabled={srcBtnDisabled} className="btn-primary flex-1 px-5 lg:flex-none">
+              <button type="submit" disabled={srcBtnDisabled} className="btn-primary h-9 min-h-0 flex-1 px-4 py-0 lg:flex-none">
                 {srcBtnDisabled ? (
                   <span className="h-4 w-4 animate-spin rounded-full border-2 border-ink-950/30 border-t-ink-950" />
                 ) : (
@@ -1827,7 +1879,7 @@ const ShowPurchaseOrder = () => {
                 Search
               </button>
               {hasFilters && (
-                <button type="button" onClick={clearFilters} className="btn-outline" title="Clear filters">
+                <button type="button" onClick={clearFilters} className="btn-outline h-9 min-h-0 py-0" title="Clear filters">
                   <HiX /> <span className="lg:hidden">Clear</span>
                 </button>
               )}
@@ -1836,27 +1888,7 @@ const ShowPurchaseOrder = () => {
         </form>
 
         {/* PO list */}
-        <div className="card overflow-hidden">
-          <div className="flex flex-col gap-2 border-b border-ink-200 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h2 className="text-sm font-semibold text-ink-950">Purchase Orders</h2>
-              <p className="text-xs text-ink-500">
-                {totalItems === 0
-                  ? "No results"
-                  : `Showing ${(currentPage - 1) * itemsPerPage + 1}–${Math.min(currentPage * itemsPerPage, totalItems)} of ${totalItems}`}
-              </p>
-            </div>
-            <label className="flex items-center gap-2 text-xs text-ink-500">
-              Rows per page
-              <select value={itemsPerPage} onChange={handleItemsPerPageChange} className="input h-8 w-20 py-0 text-xs">
-                {[5, 10, 20, 50, 100].map((n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+        <div className="card overflow-hidden xl:flex xl:min-h-0 xl:flex-1 xl:flex-col">
 
           {poListing.length === 0 ? (
             <div className="py-16 text-center">
@@ -1873,20 +1905,21 @@ const ShowPurchaseOrder = () => {
             </div>
           ) : (
             <>
-              {/* Desktop table */}
-              <div className="hidden xl:block">
+              {/* Desktop table: only the rows scroll, inside this box; the header row stays on top */}
+              <div className="relative hidden overflow-y-auto overscroll-contain xl:block xl:min-h-0 xl:flex-1">
                 <table className="table table-compact w-full table-fixed">
                   <colgroup>
                     <col className="w-10" />
+                    <col className="w-[17%]" />
                     <col className="w-[15%]" />
-                    <col className="w-[15%]" />
-                    <col className="w-[16%]" />
+                    <col className="w-[14%]" />
                     <col className="w-[7%]" />
                     <col className="w-[11%]" />
-                    <col className="w-[14%]" />
-                    <col className="w-[22%]" />
+                    <col className="w-[13%]" />
+                    <col className="w-[23%]" />
                   </colgroup>
-                  <thead>
+                  {/* Header stays fixed at the top of the scroll box */}
+                  <thead className="[&_th]:sticky [&_th]:top-0 [&_th]:z-20 [&_th]:bg-ink-50 [&_th]:shadow-[inset_0_-1px_0_#E2E2DE]">
                     <tr>
                       <th>#</th>
                       <th>Purchase Order</th>
@@ -1903,8 +1936,8 @@ const ShowPurchaseOrder = () => {
                       <tr key={po.id} className={selectedOrder === po.id ? "!bg-ink-50 shadow-[inset_3px_0_0_#FACC15]" : ""}>
                         <td className="text-xs text-ink-400 tabular-nums">{(currentPage - 1) * itemsPerPage + index + 1}</td>
                         <td>
-                          <div className="break-all font-semibold text-ink-950">{po?.poNumber || "N/A"}</div>
-                          <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink-500">
+                          <div className="inline-block whitespace-nowrap rounded-md bg-brand-400 px-2 py-0.5 text-[13px] font-semibold leading-tight tracking-tight text-ink-950">{po?.poNumber || "N/A"}</div>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-ink-500">
                             {formatDate(po?.poDate)}
                             <TypeBadge type={po?.type} />
                           </div>
@@ -1916,7 +1949,7 @@ const ShowPurchaseOrder = () => {
                             type="button"
                             onClick={() => openItemsPage(po)}
                             disabled={!po?.items?.length}
-                            title="Open items page"
+                            title="Open items"
                             className="group inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-ink-200 bg-white py-1 pl-2.5 pr-1.5 text-xs font-medium text-ink-800 shadow-sm transition hover:border-ink-300 hover:bg-ink-50 hover:text-ink-950 disabled:cursor-default disabled:border-ink-200 disabled:bg-ink-50 disabled:text-ink-400 disabled:shadow-none"
                           >
                             <HiEye className="h-3.5 w-3.5" />
@@ -1947,8 +1980,8 @@ const ShowPurchaseOrder = () => {
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="font-bold text-ink-950 break-all">{po?.poNumber || "N/A"}</div>
-                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink-500">
+                        <div className="inline-block whitespace-nowrap rounded-md bg-brand-400 px-2 py-0.5 text-[13px] font-semibold leading-tight tracking-tight text-ink-950">{po?.poNumber || "N/A"}</div>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-ink-500">
                           {formatDate(po?.poDate)}
                           <TypeBadge type={po?.type} />
                         </div>
@@ -1984,12 +2017,39 @@ const ShowPurchaseOrder = () => {
                 ))}
               </div>
 
-              {/* Pagination */}
-              <div className="flex flex-col items-center justify-between gap-3 border-t border-ink-200 px-4 py-3 sm:flex-row">
-                <span className="text-xs text-ink-500">
-                  Page <span className="font-semibold text-ink-900">{currentPage}</span> of{" "}
-                  <span className="font-semibold text-ink-900">{totalPages}</span>
-                </span>
+              {/* Bottom bar: count, rows per page and pagination */}
+              <div className="flex shrink-0 flex-col items-center justify-between gap-3 border-t border-ink-200 px-4 py-3 md:flex-row">
+                <div className="text-center md:text-left">
+                  <p className="text-sm font-semibold text-ink-950">Purchase Orders</p>
+                  <p className="text-xs text-ink-500">
+                    Showing{" "}
+                    <span className="font-semibold text-ink-900">
+                      {(currentPage - 1) * itemsPerPage + 1}–{Math.min(currentPage * itemsPerPage, totalItems)}
+                    </span>{" "}
+                    of <span className="font-semibold text-ink-900">{totalItems}</span> · Page{" "}
+                    <span className="font-semibold text-ink-900">{currentPage}</span> of{" "}
+                    <span className="font-semibold text-ink-900">{totalPages}</span>
+                    {matchedField && (
+                      <>
+                        {" · "}matched by{" "}
+                        <span className="font-semibold text-ink-900">
+                          {{ poNumber: "PO number", vendor: "vendor", itemName: "item name" }[matchedField]}
+                        </span>
+                      </>
+                    )}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                <label className="flex items-center gap-2 text-xs text-ink-500">
+                  Rows per page
+                  <select value={itemsPerPage} onChange={handleItemsPerPageChange} className="input h-8 w-20 py-0 text-xs">
+                    {[20, 25, 30, 50, 100].map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <div className="flex items-center gap-1">
                   <button
                     onClick={() => handlePageChange(currentPage - 1)}
@@ -2019,6 +2079,7 @@ const ShowPurchaseOrder = () => {
                   >
                     <span className="hidden sm:inline">Next</span> <HiChevronRight />
                   </button>
+                </div>
                 </div>
               </div>
             </>
@@ -2515,14 +2576,6 @@ const ShowPurchaseOrder = () => {
                                 <h4 className="font-semibold text-ink-900">
                                   {item.itemName || "Unnamed Item"}
                                 </h4>
-                                {(item.serial_no ?? item.serialNo) != null && (
-                                  <p className="text-sm text-ink-600">
-                                    Serial No:{" "}
-                                    <span className="font-semibold text-ink-900">
-                                      {item.serial_no ?? item.serialNo}
-                                    </span>
-                                  </p>
-                                )}
                                 {item.hsnCode && (
                                   <p className="text-sm text-ink-600">
                                     HSN: {item.hsnCode}
@@ -2722,6 +2775,72 @@ const ShowPurchaseOrder = () => {
               </h3>
             </div>
           )}
+
+        {/* PO items modal (POs with up to ITEMS_MODAL_MAX items) */}
+        {itemsModalPo && (
+          <div
+            className="fixed inset-0 z-[60] flex items-end justify-center bg-ink-950/60 backdrop-blur-sm sm:items-center sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Items of ${itemsModalPo.poNumber || "purchase order"}`}
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setItemsModalPo(null);
+            }}
+          >
+            <div className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-pop animate-slideDown sm:rounded-2xl">
+              <div className="flex shrink-0 items-start gap-3 border-b border-ink-200 px-4 py-3 sm:px-5">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-ink-950 text-brand-400">
+                  <HiDocumentText className="h-5 w-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-base font-bold text-ink-950 sm:text-lg">
+                      {itemsModalPo.poNumber || "Purchase order"} · Items
+                    </h2>
+                    <span className={`badge whitespace-nowrap ${getStatusColor(itemsModalPo.status)}`}>
+                      {getStatusLabel(itemsModalPo.status)}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 break-words text-xs text-ink-500">
+                    <span className="font-medium text-ink-800">{itemsModalPo.vendorName || "—"}</span>
+                    {itemsModalPo.companyName && <> · {itemsModalPo.companyName}</>}
+                    {itemsModalPo.poDate && <> · PO date {formatDate(itemsModalPo.poDate)}</>}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setItemsModalPo(null)}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink-500 hover:bg-ink-100 hover:text-ink-950"
+                  aria-label="Close"
+                >
+                  <HiX className="h-5 w-5" />
+                </button>
+              </div>
+
+              {/* Only the item rows scroll; the summary, search and table header stay put */}
+              <div className="flex min-h-0 flex-1 flex-col p-3 sm:p-4">
+                <PoItemsPanel rows={itemsModalRows} formatDate={formatDate} fill />
+              </div>
+
+              <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-ink-200 bg-ink-50/60 px-4 py-3 sm:px-5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const po = itemsModalPo;
+                    setItemsModalPo(null);
+                    goToItemsPage(po);
+                  }}
+                  className="btn-outline btn-sm"
+                >
+                  Open full page
+                </button>
+                <button type="button" onClick={() => setItemsModalPo(null)} className="btn-dark btn-sm">
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Update Form: modal for small POs, full-screen page (beside the sidebar) for large ones */}
         {showUpdateForm && (
