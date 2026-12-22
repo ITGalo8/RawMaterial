@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { HiArrowLeft, HiCube } from "react-icons/hi";
 import Api from "../../auth/Api";
 import PoItemsPanel from "./PoItemsPanel";
+import { buildItemReceiptRows } from "./poItemRows";
 
 const formatDate = (dateString) => {
   if (!dateString) return "N/A";
@@ -12,41 +13,6 @@ const formatDate = (dateString) => {
     year: "numeric",
   });
 };
-
-const serialOf = (item) => {
-  const n = Number(item?.serial_no ?? item?.serialNo);
-  return Number.isFinite(n) && n > 0 ? n : Infinity;
-};
-
-// Each PO item joined with its receipts (matched on purchaseOrderItemId).
-// An item received in several lots sums good/damaged qty and shows the latest received date.
-export const buildItemReceiptRows = (po) =>
-  [...(po?.items || [])]
-    .sort((a, b) => serialOf(a) - serialOf(b))
-    .map((item) => {
-      const lots = (po?.receipts || []).filter((r) => r.purchaseOrderItemId === item.id);
-      const sum = (key) => lots.reduce((acc, r) => acc + (Number(r[key]) || 0), 0);
-      const latestDate = lots
-        .map((r) => r.receivedDate)
-        .filter(Boolean)
-        .sort()
-        .pop();
-      return {
-        id: item.id,
-        serialNo: item.serial_no ?? item.serialNo ?? null,
-        itemName: item.itemName || item.name || "N/A",
-        itemDetail: (item.itemDetail || "").trim(),
-        unit: item.unit || "",
-        quantity: Number(item.quantity) || 0,
-        receivedQty: Number(item.receivedQty) || 0,
-        goodQty: lots.length ? sum("goodQty") : null,
-        damagedQty: lots.length ? sum("damagedQty") : null,
-        receivedDate: latestDate || null,
-        // Lots may arrive on different vehicles — list each one once
-        vehicleNumber: [...new Set(lots.map((r) => r.vehicleNumber).filter(Boolean))].join(", ") || null,
-        receivedBy: [...new Set(lots.map((r) => r.receivedBy).filter(Boolean))].join(", ") || null,
-      };
-    });
 
 /**
  * Items of one purchase order on their own page.
@@ -90,8 +56,9 @@ const PurchaseOrderItems = () => {
   const statusClass = state?.statusClass || "bg-ink-100 text-ink-700";
 
   return (
-    <div className="p-4 sm:p-6">
-      <div className="mx-auto max-w-[1600px] space-y-4">
+    // Large screens: the page fills the window; only the item rows scroll under a fixed header
+    <div className="p-4 sm:p-6 lg:flex lg:h-[calc(100vh-4rem)] lg:flex-col">
+      <div className="mx-auto w-full max-w-[1600px] space-y-4 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
         <div className="flex items-start gap-3">
           <button
             type="button"
@@ -134,7 +101,7 @@ const PurchaseOrderItems = () => {
         ) : rows.length === 0 ? (
           <div className="card py-16 text-center text-sm text-ink-500">This purchase order has no items.</div>
         ) : (
-          <PoItemsPanel rows={rows} formatDate={formatDate} />
+          <PoItemsPanel rows={rows} formatDate={formatDate} fill />
         )}
       </div>
     </div>

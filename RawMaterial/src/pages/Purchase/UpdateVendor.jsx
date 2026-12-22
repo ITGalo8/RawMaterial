@@ -152,9 +152,12 @@ const UpdateVendor = () => {
   };
 
   const handleInputChange = (e) => {
+    const { name, value } = e.target;
     setCompanyDetails({
       ...companyDetails,
-      [e.target.name]: e.target.value,
+      [name]: value,
+      // Changing the country pre-selects the vendor type (India = Domestic); it can be changed after
+      ...(name === "country" ? { type: String(value).trim().toLowerCase() === "india" ? "DOMESTIC" : "IMPORT" } : {}),
     });
   };
 
@@ -241,6 +244,16 @@ const UpdateVendor = () => {
       formData.append("exchangeRate", companyDetails.exchangeRate || "");
       formData.append("alternateNumber", companyDetails.alternateNumber || "");
       formData.append("referenceBy", companyDetails.referenceBy || "");
+      // Vendor type (vendors saved before it existed are DOMESTIC); registration no and
+      // SWIFT code only for an Import vendor and only when filled
+      // (an empty value is ignored by the server anyway).
+      formData.append("type", companyDetails.type || "DOMESTIC");
+      if (companyDetails.type === "IMPORT" && String(companyDetails.register_no ?? "").trim()) {
+        formData.append("register_no", String(companyDetails.register_no).trim());
+      }
+      if (companyDetails.type === "IMPORT" && String(companyDetails.swift_code ?? "").trim()) {
+        formData.append("swift_code", String(companyDetails.swift_code).trim());
+      }
 
       // Classification
       formData.append("category", companyDetails.category || "");
@@ -502,6 +515,23 @@ const UpdateVendor = () => {
                     />
                   </div>
 
+                  {companyDetails?.type === "IMPORT" && (
+                  <div>
+                    <label className="block text-sm font-medium text-ink-700 mb-2">
+                      Registration Number
+                    </label>
+                    <input
+                      type="text"
+                      name="register_no"
+                      value={companyDetails?.register_no || ""}
+                      onChange={handleInputChange}
+                      disabled={!isEditable}
+                      placeholder={isEditable ? "Company registration number" : "—"}
+                      className={fieldCls}
+                    />
+                  </div>
+                  )}
+
                   <div>
                     <label className="block text-sm font-medium text-ink-700 mb-2 flex items-center gap-2">
                       <CurrencyDollarIcon className="h-4 w-4" />
@@ -556,6 +586,22 @@ const UpdateVendor = () => {
                           : "bg-white text-ink-900"
                       } ${isEditable ? "border-brand-400" : "border-ink-300"}`}
                     />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-ink-700 mb-2">
+                      Vendor Type <span className="text-red-500">*</span>
+                    </label>
+                    <select
+                      name="type"
+                      value={companyDetails?.type || "DOMESTIC"}
+                      onChange={handleInputChange}
+                      disabled={!isEditable}
+                      className={fieldCls}
+                    >
+                      <option value="DOMESTIC">Domestic</option>
+                      <option value="IMPORT">Import</option>
+                    </select>
                   </div>
                 </div>
               </div>
@@ -1143,6 +1189,23 @@ const UpdateVendor = () => {
                       } ${isEditable ? "border-brand-400" : "border-ink-300"}`}
                     />
                   </div>
+
+                  {companyDetails?.type === "IMPORT" && (
+                    <div>
+                      <label className="block text-sm font-medium text-ink-700 mb-2">
+                        SWIFT Code
+                      </label>
+                      <input
+                        name="swift_code"
+                        value={companyDetails?.swift_code || ""}
+                        onChange={(e) => setDetailField("swift_code", e.target.value.toUpperCase())}
+                        disabled={!isEditable}
+                        placeholder={isEditable ? "e.g. BKCHCNBJ" : "—"}
+                        maxLength={11}
+                        className={`${fieldCls} uppercase`}
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
 

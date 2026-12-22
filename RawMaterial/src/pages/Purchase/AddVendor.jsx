@@ -24,6 +24,12 @@ import { compressDocument, ONE_MB } from "../../utils/compressDocument";
 
 const VENDOR_BUY_ITEM_CATEGORIES = ["Long", "Flat"];
 const VENDOR_CATEGORIES = ["Manufacture", "Trader"];
+// Vendor type (required on create): DOMESTIC for India, IMPORT otherwise (pre-selected from the country)
+const VENDOR_TYPES = [
+  ["DOMESTIC", "Domestic"],
+  ["IMPORT", "Import"],
+];
+const typeForCountry = (country) => (String(country || "").trim().toLowerCase() === "india" ? "DOMESTIC" : "IMPORT");
 
 // Business documents: compressed in the browser to <= 1 MB each before upload.
 const BUSINESS_DOCS = [
@@ -165,6 +171,9 @@ const AddVendor = () => {
     authorization_status: "White",
     buy_item_category: "",
     category: "",
+    type: "", // DOMESTIC | IMPORT
+    register_no: "",
+    swift_code: "", // sent only for an IMPORT vendor
   });
 
   const [loading, setLoading] = useState(false);
@@ -492,6 +501,7 @@ const AddVendor = () => {
     if (!companyData.state.trim()) errors.state = "State is required";
     if (!companyData.referenceBy.trim()) errors.referenceBy = "referenceBy required";
     if (!companyData.country.trim()) errors.country = "Country is required";
+    if (!companyData.type) errors.type = "Vendor type is required";
     if (!companyData.currency.trim()) errors.currency = "Currency is required";
 
     // Validate zipCode based on country
@@ -663,7 +673,10 @@ const AddVendor = () => {
       country: country,
       // Clear zipCode when country changes to avoid confusion
       zipCode: "",
+      // Pre-select the vendor type from the country; the user can change it
+      type: typeForCountry(country),
     }));
+    if (fieldErrors.type) setFieldErrors((prev) => ({ ...prev, type: "" }));
 
     // Reset auto-filled fields when country changes
     setAutoFilledFields({
@@ -735,6 +748,8 @@ const AddVendor = () => {
 
       // Add all form fields to FormData
       Object.keys(companyData).forEach(key => {
+        // Registration no and SWIFT code are only for an Import vendor (hidden for Domestic)
+        if ((key === "register_no" || key === "swift_code") && companyData.type !== "IMPORT") return;
         if (companyData[key] && companyData[key].trim() !== "") {
           formData.append(key, companyData[key].trim());
         }
@@ -841,6 +856,9 @@ const AddVendor = () => {
       authorization_status: "White",
       buy_item_category: "",
       category: "",
+      type: "",
+      register_no: "",
+      swift_code: "",
     });
     BUSINESS_DOCS.forEach(({ key }) => handleRemoveBusinessDoc(key));
     setAadhaarFile(null);
@@ -873,6 +891,7 @@ const AddVendor = () => {
     { label: "Reference by", done: !!companyData.referenceBy.trim() },
     { label: "Country", done: !!companyData.country.trim() },
     { label: "Currency", done: !!companyData.currency.trim() },
+    { label: "Vendor type", done: !!companyData.type },
     { label: "Address", done: !!companyData.address.trim() },
     { label: "City", done: !!companyData.city.trim() },
     { label: "State", done: !!companyData.state.trim() },
@@ -965,6 +984,7 @@ const AddVendor = () => {
                   maxLength={15}
                 />
               </Field>
+
 
               <Field label="Vendor Category" htmlFor="category" error={fieldErrors.category}>
                 <select
@@ -1062,6 +1082,29 @@ const AddVendor = () => {
                   placeholder="Select currency"
                   searchPlaceholder="Search currency…"
                 />
+              </Field>
+
+              <Field
+                label="Vendor Type"
+                htmlFor="type"
+                required
+                error={fieldErrors.type}
+                hint={companyData.country ? `Set from the country (${companyData.country}); change if needed` : "Pick the country first, or choose here"}
+              >
+                <select
+                  id="type"
+                  name="type"
+                  value={companyData.type}
+                  onChange={(e) => setField("type", e.target.value)}
+                  className={inputCls(fieldErrors.type)}
+                >
+                  <option value="">Select vendor type</option>
+                  {VENDOR_TYPES.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
               </Field>
 
               <Field
@@ -1344,6 +1387,34 @@ const AddVendor = () => {
                   maxLength={11}
                 />
               </Field>
+
+              {companyData.type === "IMPORT" && (
+                <Field label="Registration Number" htmlFor="register_no" hint="Company registration number (optional)">
+                  <input
+                    id="register_no"
+                    name="register_no"
+                    value={companyData.register_no}
+                    onChange={(e) => setField("register_no", e.target.value)}
+                    className={inputCls(false)}
+                    placeholder="e.g. 91310000MA1FL0XX1X"
+                    maxLength={100}
+                  />
+                </Field>
+              )}
+
+              {companyData.type === "IMPORT" && (
+                <Field label="SWIFT Code" htmlFor="swift_code" hint="Bank SWIFT / BIC code (optional)">
+                  <input
+                    id="swift_code"
+                    name="swift_code"
+                    value={companyData.swift_code}
+                    onChange={(e) => setField("swift_code", e.target.value.toUpperCase())}
+                    className={inputCls(false, "uppercase")}
+                    placeholder="e.g. BKCHCNBJ"
+                    maxLength={11}
+                  />
+                </Field>
+              )}
             </SectionCard>
 
             {/* 5. Business documents */}
