@@ -137,6 +137,124 @@ const ProofCell = ({ transaction, onPreview }) => {
   );
 };
 
+// ---------- Why a proof video does not play ----------
+// HEVC (H.265): what phone cameras record in "High Efficiency" mode. Many Windows PCs cannot decode it.
+const HEVC_TYPE = 'video/mp4; codecs="hvc1.1.6.L93.B0"';
+const browserPlaysHevc = () => {
+  try {
+    if (window.MediaSource?.isTypeSupported?.(HEVC_TYPE)) return true;
+    return document.createElement('video').canPlayType(HEVC_TYPE) !== '';
+  } catch {
+    return false;
+  }
+};
+
+const formatBytes = (n) => {
+  if (!Number.isFinite(n) || n <= 0) return '';
+  if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+const fileExtension = (src) => {
+  const m = String(src || '').split(/[?#]/)[0].match(/\.([a-z0-9]{2,5})$/i);
+  return m ? m[1].toUpperCase() : '';
+};
+
+// mediaErrorCode: the <video> element's error code (2 = network, 3 = decode, 4 = format not supported)
+const diagnoseVideo = async (src, mediaErrorCode) => {
+  const info = { kind: '', status: 0, type: '', size: 0, ext: fileExtension(src) };
+  try {
+    const res = await fetch(src, { method: 'HEAD' });
+    info.status = res.status;
+    info.type = (res.headers.get('content-type') || '').split(';')[0];
+    info.size = Number(res.headers.get('content-length')) || 0;
+    if (!res.ok) return { ...info, kind: 'missing' };
+    if (info.type.startsWith('text/html')) return { ...info, kind: 'missing' }; // server sent a web page, not the file
+    if (info.size === 0 && res.headers.get('content-length') === '0') return { ...info, kind: 'empty' };
+  } catch {
+    // The file server does not let this page check the file; fall back to what the player reported
+  }
+  if (mediaErrorCode === 2) return { ...info, kind: 'network' };
+  if (!browserPlaysHevc()) return { ...info, kind: 'hevc' };
+  return { ...info, kind: 'unsupported' };
+};
+
+const VIDEO_PROBLEMS = {
+  missing: {
+    title: 'Video file not found on the server',
+    why: 'The record points to a video, but the server does not have that file (it may not have uploaded completely, or it was moved or deleted).',
+    fix: 'Ask Head Office / IT to check the upload. The video cannot be played from any device until the file is restored.',
+  },
+  empty: {
+    title: 'The video file is empty',
+    why: 'The upload saved a file with no content, usually because the network dropped during upload.',
+    fix: 'The video has to be recorded and uploaded again.',
+  },
+  network: {
+    title: 'Could not download the video',
+    why: 'The connection to the file server failed while loading the video.',
+    fix: 'Check the internet connection and try again.',
+  },
+  hevc: {
+    title: 'This computer cannot play this video format',
+    why: 'The video was most likely recorded in HEVC (H.265), the "High Efficiency" format phone cameras use. Chrome and Edge can only play it when the PC has HEVC support, and this PC does not.',
+    fix: 'Download the video and open it in VLC or the Windows Media Player app, or watch it on a phone. To play it here in Edge, install "HEVC Video Extensions" from the Microsoft Store.',
+  },
+  unsupported: {
+    title: 'This browser cannot play this video format',
+    why: 'The file is in a format the browser does not support.',
+    fix: 'Download the video and open it in VLC or another video player.',
+  },
+};
+
+const VideoProblem = ({ src, diagnosis }) => {
+  if (!diagnosis) {
+    return (
+      <div className="flex items-center gap-2 py-16 text-sm text-ink-300">
+        <RefreshCw className="h-5 w-5 animate-spin" /> Checking the video…
+      </div>
+    );
+  }
+  const problem = VIDEO_PROBLEMS[diagnosis.kind] || VIDEO_PROBLEMS.unsupported;
+  const facts = [
+    diagnosis.ext && `.${diagnosis.ext}`,
+    diagnosis.type,
+    formatBytes(diagnosis.size),
+    diagnosis.status && diagnosis.status !== 200 && `server error ${diagnosis.status}`,
+  ].filter(Boolean);
+  const canDownload = diagnosis.kind !== 'missing' && diagnosis.kind !== 'empty';
+  return (
+    <div className="flex max-w-lg flex-col items-center gap-3 px-6 py-12 text-center text-sm">
+      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-400/15 text-brand-400 ring-1 ring-brand-400/30">
+        <AlertCircle className="h-6 w-6" />
+      </span>
+      <p className="text-base font-bold text-white">{problem.title}</p>
+      <div className="w-full space-y-2 rounded-xl bg-white/5 p-4 text-left ring-1 ring-white/10">
+        <p className="text-ink-200">
+          <span className="font-semibold text-brand-400">Why: </span>
+          {problem.why}
+        </p>
+        <p className="text-ink-200">
+          <span className="font-semibold text-brand-400">What to do: </span>
+          {problem.fix}
+        </p>
+        {facts.length > 0 && <p className="text-xs text-ink-400">File: {facts.join(' · ')}</p>}
+      </div>
+      {canDownload && (
+        <a
+          href={src}
+          download
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-brand-400 px-3.5 py-2 text-xs font-bold text-ink-950 hover:bg-brand-300"
+        >
+          <ExternalLink className="h-4 w-4" /> Download video
+        </a>
+      )}
+    </div>
+  );
+};
+
 const ProofPreviewModal = ({ preview, onClose }) => {
   const images = preview?.images || [];
   const [index, setIndex] = useState(0);
@@ -144,13 +262,30 @@ const ProofPreviewModal = ({ preview, onClose }) => {
   const [videoReady, setVideoReady] = useState(false);
   // The browser read the file but cannot draw its picture (usually HEVC / H.265 from a phone camera)
   const [noPicture, setNoPicture] = useState(false);
+  const [mediaErrorCode, setMediaErrorCode] = useState(0);
+  const [diagnosis, setDiagnosis] = useState(null);
 
   useEffect(() => {
     setIndex(preview?.index || 0);
     setFailed(false);
     setVideoReady(false);
     setNoPicture(false);
+    setMediaErrorCode(0);
+    setDiagnosis(null);
   }, [preview]);
+
+  // When a video fails, find out why (missing file, network, or a format this PC cannot play)
+  const videoFailed = preview?.type === 'video' && (failed || noPicture);
+  useEffect(() => {
+    if (!videoFailed || !preview?.src) return undefined;
+    let cancelled = false;
+    diagnoseVideo(preview.src, mediaErrorCode).then((d) => {
+      if (!cancelled) setDiagnosis(d);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [videoFailed, preview, mediaErrorCode]);
   useEffect(() => setFailed(false), [index]);
 
   const isVideo = preview?.type === 'video';
@@ -218,24 +353,7 @@ const ProofPreviewModal = ({ preview, onClose }) => {
 
         <div className="relative flex min-h-[40vh] flex-1 items-center justify-center bg-ink-950">
           {isVideo && (failed || noPicture) ? (
-            <div className="flex max-w-md flex-col items-center gap-2 px-6 py-16 text-center text-sm text-ink-300">
-              <Video className="h-8 w-8" />
-              <p className="font-semibold text-white">This browser cannot show this video</p>
-              <p>
-                It was probably recorded in HEVC (H.265) by a phone camera. Chrome and Edge on most Windows
-                PCs cannot play that format. Download it and open it in another player, or view it on a phone
-                or Mac.
-              </p>
-              <a
-                href={src}
-                download
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-brand-400 px-3 py-1.5 text-xs font-semibold text-ink-950 hover:bg-brand-300"
-              >
-                <ExternalLink className="h-4 w-4" /> Download video
-              </a>
-            </div>
+            <VideoProblem src={src} diagnosis={diagnosis} />
           ) : failed ? (
             <div className="flex flex-col items-center gap-2 py-16 text-sm text-ink-300">
               <ImageOff className="h-8 w-8" />
@@ -256,7 +374,10 @@ const ProofPreviewModal = ({ preview, onClose }) => {
                 if (e.currentTarget.videoWidth === 0) setNoPicture(true);
               }}
               onCanPlay={() => setVideoReady(true)}
-              onError={() => setFailed(true)}
+              onError={(e) => {
+                setMediaErrorCode(e.currentTarget.error?.code || 0);
+                setFailed(true);
+              }}
             />
           ) : (
             <img

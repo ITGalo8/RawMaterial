@@ -615,6 +615,16 @@ const ReceivedPurchaseStock = () => {
         return;
       }
 
+      // BOE errors from the server ("boeNo is required…", "BOE X does not exist.",
+      // "BOE X does not belong to PO Y."): show the message as it is, under the BOE field
+      if (isImportPo && /\bboe/i.test(message)) {
+        setBoeError(message);
+        const boeInput = document.getElementById("boeNo");
+        boeInput?.scrollIntoView({ behavior: "smooth", block: "center" });
+        boeInput?.focus({ preventScroll: true });
+        return;
+      }
+
       // PO closed or changed by someone else: go back so the list reloads it
       if (status === 409 && /refresh|PO already/i.test(message)) {
         alert(`${message}\n\nThe purchase order will be reloaded.`);

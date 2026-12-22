@@ -1,4 +1,10 @@
-import React, { useState, useEffect } from "react";
+import React, {
+  useState,
+  useEffect,
+  useMemo,
+  useRef,
+  useDeferredValue,
+} from "react";
 import Api from "../../auth/Api";
 import { useNavigate } from "react-router-dom";
 import {
@@ -20,6 +26,10 @@ import {
   MdEmail,
   MdDriveFolderUpload,
   MdLock,
+  MdSearch,
+  MdInventory2,
+  MdClose,
+  MdCheckCircle,
 } from "react-icons/md";
 import { AiOutlineSync } from "react-icons/ai";
 import { FaCloudDownloadAlt } from "react-icons/fa";
@@ -35,6 +45,25 @@ const sortBySerialNo = (items = []) => {
   };
   return [...items].sort((a, b) => serialOf(a) - serialOf(b));
 };
+
+// Description of an item from /purchase/items: description first, itemDetail when description is empty
+// Rows needed to show a whole item description (for browsers without field-sizing)
+const getDescriptionRows = (text) => {
+  const lines = String(text ?? "").split("\n");
+  const rows = lines.reduce(
+    (sum, line) => sum + Math.max(1, Math.ceil(line.length / 110)),
+    0,
+  );
+  return Math.min(Math.max(rows, 3), 30);
+};
+
+// Most item options drawn at once in the Update PO item list
+const ITEM_RESULT_LIMIT = 100;
+// Update PO opens as a modal up to this many items, full screen above it
+const UPDATE_MODAL_MAX_ITEMS = 10;
+
+const getItemOptionDescription = (item) =>
+  String(item?.description ?? "").trim() || String(item?.itemDetail ?? "").trim();
 
 const ShowPurchaseOrder = () => {
   // State variables
@@ -52,6 +81,23 @@ const ShowPurchaseOrder = () => {
   const [selectedCompany, setSelectedCompany] = useState("");
   const [selectedOrder, setSelectedOrder] = useState("");
   const [showUpdateForm, setShowUpdateForm] = useState(false);
+  // More than UPDATE_MODAL_MAX_ITEMS items -> full-screen page; otherwise a modal
+  const [updateFullScreen, setUpdateFullScreen] = useState(false);
+
+  // Full-screen update form: Esc closes it, and the PO list behind it does not scroll
+  useEffect(() => {
+    if (!showUpdateForm) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setShowUpdateForm(false);
+    };
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [showUpdateForm]);
   const [showUploadForm, setShowUploadForm] = useState(false);
   const [updateLoading, setUpdateLoading] = useState(false);
   const [items, setItems] = useState([]);
@@ -129,52 +175,52 @@ const ShowPurchaseOrder = () => {
 
   // Status options with colors
   const statusOptions = [
-    { value: "Draft", label: "Draft", color: "bg-ink-100 text-ink-700" },
-    { value: "Sent", label: "Sent", color: "bg-ink-950 text-brand-400" },
+    { value: "Draft", label: "Draft", color: "bg-ink-100 text-ink-700 ring-ink-500/20" },
+    { value: "Sent", label: "Sent", color: "bg-blue-50 text-blue-700 ring-blue-600/20" },
     {
       value: "Approved",
       label: "Approved",
-      color: "bg-green-100 text-green-700",
+      color: "bg-green-50 text-green-700 ring-green-600/20",
     },
     {
       value: "Completed",
       label: "Completed",
-      color: "bg-green-100 text-green-700",
+      color: "bg-emerald-50 text-emerald-700 ring-emerald-600/20",
     },
     {
       value: "Cancelled",
       label: "Cancelled",
-      color: "bg-red-100 text-red-700",
+      color: "bg-red-50 text-red-700 ring-red-600/20",
     },
     {
       value: "Received",
       label: "Received",
-      color: "bg-green-100 text-green-700",
+      color: "bg-green-50 text-green-700 ring-green-600/20",
     },
     {
       value: "Update Order",
       label: "Update Order",
-      color: "bg-brand-100 text-brand-700",
+      color: "bg-violet-50 text-violet-700 ring-violet-600/20",
     },
     {
       value: "PartiallyReceived",
       label: "Partially Received",
-      color: "bg-brand-100 text-brand-700",
+      color: "bg-amber-50 text-amber-700 ring-amber-600/20",
     },
     {
       value: "UploadDoc",
       label: "Upload Doc",
-      color: "bg-brand-100 text-brand-700",
+      color: "bg-sky-50 text-sky-700 ring-sky-600/20",
     },
     {
       value: "Admin_Approved",
       label: "Admin Approved",
-      color: "bg-green-100 text-green-700",
+      color: "bg-green-50 text-green-700 ring-green-600/20",
     },
     {
       value: "Admin_Rejected",
       label: "Admin Rejected",
-      color: "bg-red-100 text-red-700",
+      color: "bg-red-50 text-red-700 ring-red-600/20",
     },
   ];
 
@@ -204,11 +250,34 @@ const ShowPurchaseOrder = () => {
   ];
 
   // Filtered items based on search
-  const filteredItems = items.filter(
-    (item) =>
-      item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.hsnCode?.toLowerCase().includes(searchQuery.toLowerCase()),
+  // Lower-cased search text per item, built once per item list (not on every keystroke)
+  const itemSearchIndex = useMemo(
+    () =>
+      items.map((item) => ({
+        item,
+        text: [item?.name, getItemOptionDescription(item), item?.hsnCode]
+          .map((v) => String(v ?? "").toLowerCase())
+          .join("\n"),
+      })),
+    [items],
   );
+  // Typing stays instant; the list catches up right after
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const allMatchingItems = useMemo(() => {
+    const q = deferredSearchQuery.trim().toLowerCase();
+    if (!q) return items;
+    return itemSearchIndex
+      .filter((entry) => entry.text.includes(q))
+      .map((entry) => entry.item);
+  }, [itemSearchIndex, items, deferredSearchQuery]);
+  // Only draw the first matches; typing narrows the rest
+  const filteredItems = useMemo(
+    () => allMatchingItems.slice(0, ITEM_RESULT_LIMIT),
+    [allMatchingItems],
+  );
+
+  // Item details already fetched, by item id (so the same item never waits twice)
+  const itemDetailsCacheRef = useRef(new Map());
 
   // ==================== API Functions ====================
 
@@ -277,22 +346,29 @@ const ShowPurchaseOrder = () => {
   };
 
   const fetchItems = async () => {
-    setItemsLoading(true);
+    // Items already loaded: refresh quietly instead of showing the loader again
+    if (items.length === 0) setItemsLoading(true);
     try {
       const response = await Api.get("/purchase/items");
       setItems(response.data.items || []);
     } catch (error) {
       console.error("Error fetching items:", error);
-      alert("Error loading items");
-      setItems([]);
+      // A failed quiet refresh keeps the list already loaded
+      if (items.length === 0) {
+        alert("Error loading items");
+        setItems([]);
+      }
     } finally {
       setItemsLoading(false);
     }
   };
 
   const fetchItemDetails = async (itemId) => {
+    const cache = itemDetailsCacheRef.current;
+    if (cache.has(itemId)) return cache.get(itemId);
     try {
       const response = await Api.get(`/purchase/items/details/${itemId}`);
+      if (response?.data?.success) cache.set(itemId, response.data);
       return response.data;
     } catch (error) {
       console.error(`Error fetching item details for ID ${itemId}:`, error);
@@ -765,6 +841,7 @@ const ShowPurchaseOrder = () => {
       });
 
       setSelectedOrder(poData.id);
+      setUpdateFullScreen((orderDetails?.items?.length || 0) > UPDATE_MODAL_MAX_ITEMS);
       setShowUpdateForm(true);
       fetchItems();
     } catch (error) {
@@ -826,6 +903,7 @@ const ShowPurchaseOrder = () => {
         : "",
     });
 
+    setUpdateFullScreen((orderDetails.items?.length || 0) > UPDATE_MODAL_MAX_ITEMS);
     setShowUpdateForm(true);
     fetchItems();
   };
@@ -1130,7 +1208,11 @@ const ShowPurchaseOrder = () => {
 
   // handleItemSelect – set id to master item ID and source from selected item
   const handleItemSelect = async (index, selectedItem) => {
-    setLoadingItems((prev) => ({ ...prev, [index]: true }));
+    // Close the list straight away; extra details fill in in the background
+    setShowItemsDropdown(null);
+    setSearchQuery("");
+    const detailsCached = itemDetailsCacheRef.current.has(selectedItem.id);
+    if (!detailsCached) setLoadingItems((prev) => ({ ...prev, [index]: true }));
 
     setFormData((prev) => {
       const newItems = [...prev.items];
@@ -1181,11 +1263,10 @@ const ShowPurchaseOrder = () => {
     } catch (error) {
       console.error("Error fetching item details from API:", error);
     } finally {
-      setLoadingItems((prev) => ({ ...prev, [index]: false }));
+      if (!detailsCached) {
+        setLoadingItems((prev) => ({ ...prev, [index]: false }));
+      }
     }
-
-    setShowItemsDropdown(null);
-    setSearchQuery("");
   };
 
   const handleChargeChange = (index, field, value) => {
@@ -1819,7 +1900,7 @@ const ShowPurchaseOrder = () => {
                   </thead>
                   <tbody>
                     {poListing.map((po, index) => (
-                      <tr key={po.id} className={selectedOrder === po.id ? "!bg-brand-50" : ""}>
+                      <tr key={po.id} className={selectedOrder === po.id ? "!bg-ink-50 shadow-[inset_3px_0_0_#FACC15]" : ""}>
                         <td className="text-xs text-ink-400 tabular-nums">{(currentPage - 1) * itemsPerPage + index + 1}</td>
                         <td>
                           <div className="break-all font-semibold text-ink-950">{po?.poNumber || "N/A"}</div>
@@ -1836,7 +1917,7 @@ const ShowPurchaseOrder = () => {
                             onClick={() => openItemsPage(po)}
                             disabled={!po?.items?.length}
                             title="Open items page"
-                            className="group inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-brand-400 bg-brand-50 py-1 pl-2.5 pr-1.5 text-xs font-semibold text-ink-950 shadow-sm transition hover:border-ink-950 hover:bg-ink-950 hover:text-white disabled:cursor-default disabled:border-ink-200 disabled:bg-ink-50 disabled:text-ink-400 disabled:shadow-none"
+                            className="group inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-ink-200 bg-white py-1 pl-2.5 pr-1.5 text-xs font-medium text-ink-800 shadow-sm transition hover:border-ink-300 hover:bg-ink-50 hover:text-ink-950 disabled:cursor-default disabled:border-ink-200 disabled:bg-ink-50 disabled:text-ink-400 disabled:shadow-none"
                           >
                             <HiEye className="h-3.5 w-3.5" />
                             <span className="tabular-nums">{po?.items?.length ?? 0}</span>
@@ -1887,7 +1968,7 @@ const ShowPurchaseOrder = () => {
                         type="button"
                         onClick={() => openItemsPage(po)}
                         disabled={!po?.items?.length}
-                        className="inline-flex items-center gap-1 rounded-full border border-brand-400 bg-brand-50 py-1 pl-2.5 pr-1.5 text-xs font-semibold text-ink-950 transition hover:border-ink-950 hover:bg-ink-950 hover:text-white disabled:border-ink-200 disabled:bg-ink-50 disabled:text-ink-400"
+                        className="inline-flex items-center gap-1 rounded-md border border-ink-200 bg-white py-1 pl-2.5 pr-1.5 text-xs font-medium text-ink-800 transition hover:border-ink-300 hover:bg-ink-50 hover:text-ink-950 disabled:border-ink-200 disabled:bg-ink-50 disabled:text-ink-400"
                       >
                         <HiEye className="h-3.5 w-3.5" />
                         {po?.items?.length ?? 0} item(s)
@@ -2642,12 +2723,26 @@ const ShowPurchaseOrder = () => {
             </div>
           )}
 
-        {/* Update Form Modal */}
+        {/* Update Form: modal for small POs, full-screen page (beside the sidebar) for large ones */}
         {showUpdateForm && (
-          <div className="fixed inset-0 bg-ink-950 bg-opacity-50 flex items-center justify-center p-4 z-50 overflow-y-auto">
-            <div className="bg-white rounded-2xl shadow-card w-full max-w-6xl max-h-[90vh] overflow-hidden">
-              {/* Modal Header */}
-              <div className="sticky top-0 bg-white border-b border-ink-200 px-6 py-4 z-10">
+          <div
+            className={
+              updateFullScreen
+                ? "fixed inset-x-0 bottom-0 top-16 z-[35] flex flex-col bg-ink-50 transition-[left] duration-300 lg:left-[var(--sidebar-w,16rem)]"
+                : "fixed inset-0 z-[60] flex items-end justify-center bg-ink-950/60 backdrop-blur-sm sm:items-center sm:p-4"
+            }
+            role="dialog"
+            aria-modal="true"
+          >
+            <div
+              className={
+                updateFullScreen
+                  ? "flex h-full w-full flex-col overflow-hidden bg-white"
+                  : "flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-pop animate-slideDown sm:rounded-2xl"
+              }
+            >
+              {/* Header (stays at the top) */}
+              <div className="shrink-0 border-b border-ink-200 bg-white px-4 py-3 shadow-sm sm:px-6 sm:py-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center">
                     <div className="w-10 h-10 bg-brand-100 rounded-xl flex items-center justify-center mr-3">
@@ -2696,8 +2791,9 @@ const ShowPurchaseOrder = () => {
                 </div>
               </div>
 
-              {/* Modal Content */}
-              <div className="p-6 overflow-y-auto max-h-[calc(90vh-60px)]">
+              {/* Form: fills the rest of the screen and scrolls */}
+              <div className="min-h-0 flex-1 overflow-y-auto bg-ink-50/40 p-4 sm:p-6">
+                <div className="mx-auto max-w-[1600px]">
                 <form onSubmit={handleUpdateSubmit} className="space-y-6">
                   {/* Basic Information */}
                   <div className="bg-ink-50 rounded-xl p-6">
@@ -3156,89 +3252,168 @@ const ShowPurchaseOrder = () => {
                               </div> */}
 
                               <div className="relative">
-                                <input
-                                  type="text"
-                                  value={item.name}
-                                  onChange={(e) => {
-                                    handleItemChange(
-                                      index,
-                                      "name",
-                                      e.target.value,
-                                    );
-                                    setSearchQuery(e.target.value);
-                                    setShowItemsDropdown(index);
-                                  }}
-                                  className="w-full px-4 py-2.5 border border-ink-300 rounded-lg focus:ring-2 focus:ring-brand-400 focus:border-brand-500 transition-all duration-200"
-                                  required
-                                  onFocus={() => {
-                                    setShowItemsDropdown(index);
-                                    setSearchQuery(item.name || "");
-                                  }}
-                                  placeholder="Type to search item"
-                                  autoComplete="off"
-                                />
+                                <div className="relative">
+                                  <MdSearch className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-ink-400" />
+                                  <input
+                                    type="text"
+                                    value={item.name}
+                                    onChange={(e) => {
+                                      handleItemChange(
+                                        index,
+                                        "name",
+                                        e.target.value,
+                                      );
+                                      setSearchQuery(e.target.value);
+                                      setShowItemsDropdown(index);
+                                    }}
+                                    className="w-full rounded-lg border border-ink-300 py-2.5 pl-10 pr-10 transition-all duration-200 focus:border-brand-500 focus:ring-2 focus:ring-brand-400"
+                                    required
+                                    onFocus={() => {
+                                      setShowItemsDropdown(index);
+                                      setSearchQuery(item.name || "");
+                                    }}
+                                    placeholder="Search item by name, HSN or description"
+                                    autoComplete="off"
+                                  />
+                                  {item.name && (
+                                    <button
+                                      type="button"
+                                      className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-ink-400 transition hover:bg-ink-100 hover:text-ink-700"
+                                      // Clear the text and show the whole list to pick again
+                                      onMouseDown={(e) => e.preventDefault()}
+                                      onClick={(e) => {
+                                        handleItemChange(index, "name", "");
+                                        setSearchQuery("");
+                                        setShowItemsDropdown(index);
+                                        e.currentTarget.parentElement
+                                          ?.querySelector("input")
+                                          ?.focus();
+                                      }}
+                                      aria-label="Clear item"
+                                      title="Clear"
+                                    >
+                                      <MdClose className="h-4 w-4" />
+                                    </button>
+                                  )}
+                                </div>
                                 {showItemsDropdown === index && (
-                                  <div className="absolute z-50 mt-1 w-full bg-white border border-ink-300 rounded-lg shadow-card max-h-60 overflow-y-auto">
-                                    <div className="sticky top-0 bg-white border-b border-ink-200 px-4 py-2">
-                                      <div className="flex items-center justify-between">
-                                        <span className="text-sm font-medium text-ink-700">
-                                          Select Item
+                                  // Inside the item card (not floating), so the form never cuts it off
+                                  <div className="relative mt-2 w-full overflow-hidden rounded-xl border border-ink-200 bg-white shadow-card animate-slideDown">
+                                    {/* Header */}
+                                    <div className="flex items-center justify-between gap-3 border-b border-ink-200 bg-ink-50 px-4 py-2.5">
+                                      <div className="flex min-w-0 items-center gap-2">
+                                        <MdInventory2 className="h-4 w-4 shrink-0 text-brand-600" />
+                                        <span className="text-sm font-semibold text-ink-900">
+                                          Select item
                                         </span>
-                                        <button
-                                          type="button"
-                                          className="text-ink-400 hover:text-ink-600"
-                                          onClick={() => {
-                                            setShowItemsDropdown(null);
-                                            setSearchQuery("");
-                                          }}
-                                        >
-                                          <svg
-                                            className="w-4 h-4"
-                                            fill="none"
-                                            stroke="currentColor"
-                                            viewBox="0 0 24 24"
-                                          >
-                                            <path
-                                              strokeLinecap="round"
-                                              strokeLinejoin="round"
-                                              strokeWidth={2}
-                                              d="M6 18L18 6M6 6l12 12"
-                                            />
-                                          </svg>
-                                        </button>
+                                        {!itemsLoading && (
+                                          <span className="rounded-full bg-white px-2 py-0.5 text-xs font-medium text-ink-600 ring-1 ring-ink-200">
+                                            {allMatchingItems.length}{" "}
+                                            {allMatchingItems.length === 1 ? "result" : "results"}
+                                          </span>
+                                        )}
                                       </div>
+                                      <button
+                                        type="button"
+                                        className="flex h-7 w-7 items-center justify-center rounded-md text-ink-400 transition hover:bg-white hover:text-ink-700"
+                                        onClick={() => {
+                                          setShowItemsDropdown(null);
+                                          setSearchQuery("");
+                                        }}
+                                        aria-label="Close item list"
+                                      >
+                                        <MdClose className="h-4 w-4" />
+                                      </button>
                                     </div>
-                                    <div className="py-1">
+
+                                    {/* Options */}
+                                    <div className="max-h-80 overflow-y-auto p-1.5">
                                       {itemsLoading ? (
-                                        <div className="px-4 py-8 text-center text-ink-500">
-                                          <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-brand-400 mx-auto mb-2"></div>
-                                          Loading items...
+                                        <div className="px-4 py-8 text-center text-sm text-ink-500">
+                                          <div className="mx-auto mb-2 h-6 w-6 animate-spin rounded-full border-b-2 border-brand-400"></div>
+                                          Loading items…
                                         </div>
                                       ) : filteredItems.length > 0 ? (
-                                        filteredItems.map((apiItem) => (
-                                          <div
-                                            key={apiItem.id}
-                                            className="px-4 py-3 hover:bg-ink-50 cursor-pointer border-b border-ink-100 last:border-b-0"
-                                            onClick={() =>
-                                              handleItemSelect(index, apiItem)
-                                            }
-                                          >
-                                            <div className="font-medium text-ink-900">
-                                              {apiItem.name || "Unnamed Item"}
-                                            </div>
-                                            {apiItem.hsnCode && (
-                                              <div className="text-sm text-ink-500 mt-1">
-                                                HSN: {apiItem.hsnCode}
-                                              </div>
-                                            )}
-                                          </div>
-                                        ))
+                                        filteredItems.map((apiItem) => {
+                                          const description = getItemOptionDescription(apiItem);
+                                          const isSelected =
+                                            item.id != null &&
+                                            String(item.id) === String(apiItem.id);
+                                          return (
+                                            <button
+                                              type="button"
+                                              key={apiItem.id}
+                                              className={`group flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left transition ${
+                                                isSelected
+                                                  ? "bg-brand-50 ring-1 ring-brand-300"
+                                                  : "hover:bg-ink-50"
+                                              }`}
+                                              onClick={() =>
+                                                handleItemSelect(index, apiItem)
+                                              }
+                                            >
+                                              <span
+                                                className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold uppercase ${
+                                                  isSelected
+                                                    ? "bg-brand-400 text-ink-950"
+                                                    : "bg-ink-100 text-ink-600 group-hover:bg-white group-hover:ring-1 group-hover:ring-ink-200"
+                                                }`}
+                                              >
+                                                {String(apiItem.name || "?").trim().charAt(0)}
+                                              </span>
+                                              <span className="min-w-0 flex-1">
+                                                <span className="flex items-start justify-between gap-2">
+                                                  <span className="text-sm font-semibold leading-snug text-ink-900">
+                                                    {apiItem.name || "Unnamed Item"}
+                                                  </span>
+                                                  {isSelected && (
+                                                    <MdCheckCircle className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" />
+                                                  )}
+                                                </span>
+                                                {description && (
+                                                  <span
+                                                    className="mt-0.5 block whitespace-pre-line break-words text-xs leading-relaxed text-ink-500"
+                                                  >
+                                                    {description}
+                                                  </span>
+                                                )}
+                                                {(apiItem.hsnCode || apiItem.unit) && (
+                                                  <span className="mt-1.5 flex flex-wrap gap-1.5">
+                                                    {apiItem.hsnCode && (
+                                                      <span className="rounded bg-ink-100 px-1.5 py-0.5 font-mono text-[11px] text-ink-600">
+                                                        HSN {apiItem.hsnCode}
+                                                      </span>
+                                                    )}
+                                                    {apiItem.unit && (
+                                                      <span className="rounded bg-ink-100 px-1.5 py-0.5 text-[11px] text-ink-600">
+                                                        {apiItem.unit}
+                                                      </span>
+                                                    )}
+                                                  </span>
+                                                )}
+                                              </span>
+                                            </button>
+                                          );
+                                        })
                                       ) : (
-                                        <div className="px-4 py-8 text-center text-ink-500">
-                                          No items found
+                                        <div className="px-4 py-8 text-center">
+                                          <MdSearch className="mx-auto mb-2 h-6 w-6 text-ink-300" />
+                                          <div className="text-sm font-medium text-ink-700">
+                                            No items found
+                                          </div>
+                                          <div className="mt-0.5 text-xs text-ink-500">
+                                            Try a different name or HSN code
+                                          </div>
                                         </div>
                                       )}
                                     </div>
+                                    {!itemsLoading &&
+                                      allMatchingItems.length > filteredItems.length && (
+                                        <div className="border-t border-ink-200 bg-ink-50 px-4 py-2 text-xs text-ink-500">
+                                          Showing first {filteredItems.length} of{" "}
+                                          {allMatchingItems.length} · type more to narrow the list
+                                        </div>
+                                      )}
                                   </div>
                                 )}
                               </div>
@@ -3423,8 +3598,10 @@ const ShowPurchaseOrder = () => {
                                   e.target.value,
                                 )
                               }
-                              className="w-full px-4 py-2.5 border border-ink-300 rounded-lg focus:ring-2 focus:ring-brand-400 focus:border-brand-500 transition-all duration-200"
-                              rows="3"
+                              // Grows with the text so the whole description is visible
+                              className="w-full resize-y px-4 py-2.5 border border-ink-300 rounded-lg leading-relaxed focus:ring-2 focus:ring-brand-400 focus:border-brand-500 transition-all duration-200"
+                              style={{ fieldSizing: "content", minHeight: "5.5rem" }}
+                              rows={getDescriptionRows(item.itemDetail)}
                             />
                           </div>
                         </div>
@@ -3616,6 +3793,7 @@ const ShowPurchaseOrder = () => {
                     </button>
                   </div>
                 </form>
+                </div>
               </div>
             </div>
           </div>

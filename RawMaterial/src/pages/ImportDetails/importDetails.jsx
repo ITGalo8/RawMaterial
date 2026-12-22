@@ -48,6 +48,8 @@ const DOC_SECTIONS = [
       ["hss_aggrement_doc", "HSS Agreement"],
       ["hss_invoice_doc", "HSS Invoice"],
       ["hss_insurance_doc", "HSS Insurance"],
+      ["hss_sales_letter", "HSS Sales Letter"],
+      ["hss_purchase_letter", "HSS Purchase Letter"],
     ],
   },
   {
@@ -73,11 +75,19 @@ const DOC_SECTIONS = [
 ];
 const DOC_KEYS = DOC_SECTIONS.flatMap((s) => s.docs.map(([key]) => key));
 const THIRD_PARTY_DOC_KEYS = DOC_SECTIONS.filter((s) => s.thirdPartyOnly).flatMap((s) => s.docs.map(([key]) => key));
+// HSS documents used only for a Multi HSS (hidden for a Single HSS)
+const MULTI_HSS_DOC_KEYS = ["hss_sales_letter", "hss_purchase_letter"];
 
 // Import type picked on the form. It decides whether the HSS (third party) documents apply.
 const IMPORT_TYPES = [
   ["DIRECT", "Direct Import", "Goods imported directly by us"],
   ["THIRD_PARTY", "Third Party Import", "Imported through a third party (HSS); needs the HSS documents"],
+];
+
+// HSS type, picked only for a Third Party Import (shown on the form; not sent to the API)
+const HSS_TYPES = [
+  ["SINGLE", "Single HSS"],
+  ["MULTI", "Multi HSS"],
 ];
 
 // Data fields: [key, label, kind]. kind: text | date (ISO yyyy-mm-dd) | int | decimal | textarea
@@ -124,6 +134,32 @@ const FIELD_KEYS = new Set(FIELDS.map(([key]) => key));
 const EMPTY_VALUES = Object.fromEntries(FIELDS.map(([key]) => [key, ""]));
 
 const apiMessage = (error, fallback) => error?.response?.data?.message || fallback;
+
+// Unsaved form data is kept as a draft in this browser (localStorage), one per PO and record
+// ("new" for a bill of entry not saved yet), so leaving the page or tab does not lose it.
+// It is never sent to the server; Save does that. Drafts older than DRAFT_MAX_AGE_DAYS are dropped.
+const DRAFT_MAX_AGE_DAYS = 14;
+const draftKey = (poId, recordId) => `import-details-draft:${poId}:${recordId ?? "new"}`;
+// Comparable text of what the user entered (stable order, so equal forms give equal text)
+const formSnapshot = (values, docs, containers) =>
+  JSON.stringify([
+    FIELDS.map(([key]) => values?.[key] ?? ""),
+    DOC_KEYS.map((key) => docs?.[key] || null),
+    (containers || []).map((c) => [c?.container_no ?? "", c?.seal_no ?? ""]),
+  ]);
+const readDraft = (key) => {
+  try {
+    const draft = JSON.parse(localStorage.getItem(key) || "null");
+    if (!draft) return null;
+    if (Date.now() - Number(draft.savedAt || 0) > DRAFT_MAX_AGE_DAYS * 24 * 60 * 60 * 1000) {
+      localStorage.removeItem(key);
+      return null;
+    }
+    return draft;
+  } catch {
+    return null;
+  }
+};
 
 // Saved record (API shape) -> form state
 const recordToForm = (record) => ({
@@ -371,10 +407,11 @@ const ImportDetailsForm = ({ poId }) => {
   const [containerCount, setContainerCount] = useState(""); // the "Number of containers" box (text so it can be cleared)
   const [importType, setImportType] = useState("DIRECT"); // "DIRECT" | "THIRD_PARTY"
   const isThirdParty = importType === "THIRD_PARTY";
+  const [hssType, setHssType] = useState("SINGLE"); // "SINGLE" | "MULTI"; Third Party Import only
   // HSS documents count only for a Third Party Import
-  const activeDocs = isThirdParty
-    ? docs
-    : Object.fromEntries(Object.entries(docs).filter(([k]) => !THIRD_PARTY_DOC_KEYS.includes(k)));
+  // and the sales/purchase letters only for a Multi HSS
+  const hiddenDocKeys = !isThirdParty ? THIRD_PARTY_DOC_KEYS : hssType === "SINGLE" ? MULTI_HSS_DOC_KEYS : [];
+  const activeDocs = Object.fromEntries(Object.entries(docs).filter(([k]) => !hiddenDocKeys.includes(k)));
   const [fieldErrors, setFieldErrors] = useState({}); // field -> message (client or API)
   const [focusedAmount, setFocusedAmount] = useState(null); // amount box being typed in shows the plain number
   const [formError, setFormError] = useState("");
@@ -383,6 +420,10 @@ const ImportDetailsForm = ({ poId }) => {
   const [savedRecords, setSavedRecords] = useState([]); // full records saved on this page, newest first
   const [editingRecord, setEditingRecord] = useState(null); // record open for update (has id); null = new BOE
   const [notice, setNotice] = useState(""); // short success / info message
+  // Draft: baseline is the form as loaded (empty or the saved record); anything different is kept as a draft
+  const [baseline, setBaseline] = useState(() => formSnapshot(EMPTY_VALUES, {}, []));
+  const [draftReady, setDraftReady] = useState(false); // false until a stored draft has been restored
+  const isDirty = draftReady && formSnapshot(values, docs, containers) !== baseline;
 
   const anyUploading = Object.values(uploading).some(Boolean);
 
@@ -489,13 +530,37 @@ const ImportDetailsForm = ({ poId }) => {
     setFormError("");
     // A record with HSS documents is a Third Party Import
     if (THIRD_PARTY_DOC_KEYS.some((k) => form.docs[k])) setImportType("THIRD_PARTY");
+    // A record with the HSS sales/purchase letters is a Multi HSS
+    setHssType(MULTI_HSS_DOC_KEYS.some((k) => form.docs[k]) ? "MULTI" : "SINGLE");
+    setBaseline(formSnapshot(form.values, form.docs, form.containers));
+  };
+
+  // Put a stored draft (if any) over the loaded form. Returns true when one was restored.
+  const applyDraft = (recordId) => {
+    const draft = readDraft(draftKey(poId, recordId));
+    if (!draft) return false;
+    const draftContainers = Array.isArray(draft.containers) ? draft.containers : [];
+    setValues({ ...EMPTY_VALUES, ...(draft.values || {}) });
+    setDocs(draft.docs || {});
+    setContainers(draftContainers);
+    setContainerCount(draftContainers.length ? String(draftContainers.length) : "");
+    if (draft.importType) setImportType(draft.importType);
+    if (draft.hssType) setHssType(draft.hssType);
+    return true;
+  };
+
+  // Throw away the unsaved changes: back to the empty form or the saved record
+  const discardDraft = () => {
+    if (!window.confirm("Discard the details you entered and not saved?")) return;
+    loadForm(editingRecord);
+    setNotice("");
   };
 
   // Clear the form for the next bill of entry (import type stays as picked)
   const startNewBoe = () => {
     setEditingRecord(null);
     loadForm(null);
-    setNotice("");
+    setNotice(applyDraft(null) ? "Your unsaved new bill of entry was restored. Save to keep it." : "");
   };
 
   // Open a saved record to change it with the update API
@@ -503,14 +568,23 @@ const ImportDetailsForm = ({ poId }) => {
     if (!record?.id) return;
     setEditingRecord(record);
     loadForm(record);
-    setNotice(`Editing BOE ${record.boe_no}. Only the fields you change are sent.`);
+    const restored = applyDraft(record.id);
+    setNotice(
+      restored
+        ? `Editing BOE ${record.boe_no}. Your unsaved changes were restored; Save to keep them.`
+        : `Editing BOE ${record.boe_no}. Only the fields you change are sent.`,
+    );
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   // "Update Details" on the history page opens /import-details/:poId/edit with the record in state
   const recordFromHistory = state?.record;
   useEffect(() => {
-    if (!isEditRoute) return;
+    setDraftReady(true);
+    if (!isEditRoute) {
+      if (applyDraft(null)) setNotice("Your unsaved import details were restored. Save to keep them.");
+      return;
+    }
     if (recordFromHistory?.id) {
       setSavedRecords([recordFromHistory]);
       editRecord(recordFromHistory);
@@ -522,6 +596,24 @@ const ImportDetailsForm = ({ poId }) => {
     // Load once, when the page opens
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Keep the draft up to date on every change; remove it once the form matches what is saved
+  useEffect(() => {
+    if (!draftReady) return;
+    const key = draftKey(poId, editingRecord?.id);
+    try {
+      if (formSnapshot(values, docs, containers) === baseline) {
+        localStorage.removeItem(key);
+      } else {
+        localStorage.setItem(
+          key,
+          JSON.stringify({ savedAt: Date.now(), values, docs, containers, importType, hssType }),
+        );
+      }
+    } catch {
+      // Storage full or blocked: the form still works, only the draft is not kept
+    }
+  }, [draftReady, poId, editingRecord?.id, values, docs, containers, importType, hssType, baseline]);
 
   // Map an API error onto the form: field errors under inputs, the rest in the banner.
   // The form keeps everything as entered so the user can fix and save again.
@@ -628,7 +720,7 @@ const ImportDetailsForm = ({ poId }) => {
     }
   };
 
-  const visibleDocKeys = isThirdParty ? DOC_KEYS : DOC_KEYS.filter((k) => !THIRD_PARTY_DOC_KEYS.includes(k));
+  const visibleDocKeys = DOC_KEYS.filter((k) => !hiddenDocKeys.includes(k));
   const uploadedCount = visibleDocKeys.filter((k) => activeDocs[k]).length;
 
   return (
@@ -648,6 +740,20 @@ const ImportDetailsForm = ({ poId }) => {
             <p className="text-xs text-ink-500">
               {editingRecord ? `Editing BOE ${editingRecord.boe_no}` : "New bill of entry"} · {uploadedCount}/{visibleDocKeys.length} documents uploaded ·{" "}
               {containers.length} container(s)
+              {isDirty && (
+                <>
+                  {" · "}
+                  <span className="font-medium text-amber-700">Draft kept on this device (not saved yet)</span>{" "}
+                  <button
+                    type="button"
+                    onClick={discardDraft}
+                    disabled={saving}
+                    className="font-medium text-ink-600 underline underline-offset-2 hover:text-ink-950"
+                  >
+                    Discard
+                  </button>
+                </>
+              )}
             </p>
           </div>
         </div>
@@ -742,6 +848,26 @@ const ImportDetailsForm = ({ poId }) => {
                   </label>
                 );
               })}
+              {/* HSS type: only for a Third Party Import */}
+              {isThirdParty && (
+                <div className="sm:col-start-2">
+                  <label className="label" htmlFor="hss_type">
+                    HSS Type <span className="text-red-500">*</span>
+                  </label>
+                  <select
+                    id="hss_type"
+                    className="input"
+                    value={hssType}
+                    onChange={(e) => setHssType(e.target.value)}
+                  >
+                    {HSS_TYPES.map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
           </section>
 
@@ -887,7 +1013,7 @@ const ImportDetailsForm = ({ poId }) => {
                     {section.title}
                   </p>
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    {section.docs.map(([key, label]) => (
+                    {section.docs.filter(([key]) => !hiddenDocKeys.includes(key)).map(([key, label]) => (
                       <DocSlot
                         key={key}
                         label={label}

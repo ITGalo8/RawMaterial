@@ -6,11 +6,14 @@ import {
   FileImage,
   FileText,
   FileX2,
+  Loader2,
   Package,
+  Printer,
   Search,
   Ship,
 } from "lucide-react";
 import { toFileUrl } from "../../../Contractor/helpers";
+import { printDocument } from "./printDocument";
 
 // Document fields of a PO's import details, grouped as in the import details API guide.
 // Names are spelled exactly as the API sends them (packeging, malter, aggrement, custome).
@@ -32,6 +35,8 @@ const DOC_SECTIONS = [
       ["hss_aggrement_doc", "HSS Agreement"],
       ["hss_invoice_doc", "HSS Invoice"],
       ["hss_insurance_doc", "HSS Insurance"],
+      ["hss_sales_letter", "HSS Sales Letter"],
+      ["hss_purchase_letter", "HSS Purchase Letter"],
     ],
   },
   {
@@ -142,16 +147,49 @@ const DocumentRow = ({ label, path }) => {
           <CheckCircle2 className="h-3 w-3" /> Uploaded
         </span>
       </span>
-      <a
-        href={url}
-        target="_blank"
-        rel="noreferrer"
-        title={`Open ${label}`}
-        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-ink-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-ink-800 hover:border-ink-950 hover:bg-ink-950 hover:text-brand-400"
-      >
-        <Eye className="h-3.5 w-3.5" /> View
-      </a>
+      <div className="flex shrink-0 items-center gap-1.5">
+        <a
+          href={url}
+          target="_blank"
+          rel="noreferrer"
+          title={`Open ${label}`}
+          className="inline-flex items-center gap-1 rounded-lg border border-ink-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-ink-800 hover:border-ink-950 hover:bg-ink-950 hover:text-brand-400"
+        >
+          <Eye className="h-3.5 w-3.5" /> View
+        </a>
+        <PrintButton url={url} label={label} />
+      </div>
     </li>
+  );
+};
+
+const PrintButton = ({ url, label }) => {
+  const [printing, setPrinting] = useState(false);
+  const handlePrint = async () => {
+    if (printing) return;
+    setPrinting(true);
+    try {
+      await printDocument(url, label);
+    } finally {
+      setPrinting(false);
+    }
+  };
+  return (
+    <button
+      type="button"
+      onClick={handlePrint}
+      disabled={printing}
+      title={`Print ${label}`}
+      aria-label={`Print ${label}`}
+      className="inline-flex items-center gap-1 rounded-lg border border-ink-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-ink-800 hover:border-brand-500 hover:bg-brand-400 hover:text-ink-950 disabled:cursor-wait disabled:opacity-60"
+    >
+      {printing ? (
+        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+      ) : (
+        <Printer className="h-3.5 w-3.5" />
+      )}
+      <span className="hidden sm:inline">Print</span>
+    </button>
   );
 };
 

@@ -41,7 +41,8 @@ export default {
         },
       },
       boxShadow: {
-        card: "0 1px 2px rgba(11,11,10,0.06), 0 2px 6px rgba(11,11,10,0.08)",
+        card: "0 1px 2px rgba(11,11,10,0.04), 0 1px 3px rgba(11,11,10,0.06)",
+        soft: "0 4px 12px -4px rgba(11,11,10,0.10), 0 2px 4px -2px rgba(11,11,10,0.06)",
         pop: "0 10px 30px -10px rgba(11,11,10,0.25)",
       },
       animation: {

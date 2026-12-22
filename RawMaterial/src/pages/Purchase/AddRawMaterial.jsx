@@ -62,6 +62,24 @@ const AddRawMaterial = ({
     fetchUnits();
   }, []);
 
+  // The item's saved unit may be spelled differently from the unit list ("nos" vs "Nos"):
+  // use the list's spelling so the dropdown shows it selected
+  const matchUnitName = (value) => {
+    const wanted = String(value ?? "").trim().toLowerCase();
+    if (!wanted) return "";
+    const found = unitList.find((u) => String(u?.name ?? "").trim().toLowerCase() === wanted);
+    return found ? found.name : value;
+  };
+  useEffect(() => {
+    if (unitList.length === 0) return;
+    setUnit((prev) => matchUnitName(prev));
+    setConversionUnit((prev) => matchUnitName(prev));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unitList]);
+  // A saved unit that is not in the list still shows as an option
+  const unitMissingFromList =
+    unit && !unitList.some((u) => u?.name === unit) ? unit : "";
+
   const buildPayload = () => {
     return {
       name: rawMaterialName,
@@ -100,20 +118,26 @@ const AddRawMaterial = ({
 
       if (isEditMode && editData?.id) {
         payload.id = editData.id;
+        // Base Unit cannot be changed on update: leave it out so the saved unit stays as it is
+        delete payload.unit;
         const response = await Api.put("/common/item/update", payload);
 
         if (response?.data?.success) {
           alert(response?.data?.message || "Item updated successfully");
 
           if (onSuccess) {
-            // Pass back the updated item data (id + payload)
+            // Pass back what the server saved (falls back to what was sent)
+            const saved = response?.data?.data || {};
             onSuccess({
               ...payload,
               id: editData.id,
+              ...(saved.unit !== undefined ? { unit: saved.unit } : {}),
             });
           }
 
           closeModal(false);
+        } else {
+          alert(response?.data?.message || "Item was not updated. Please try again.");
         }
       } else {
         const response = await Api.post("/common/item/create", payload);
@@ -242,11 +266,24 @@ const AddRawMaterial = ({
             </select>
           </div>
 
-          {/* BASE UNIT */}
-          <div>
+          {/* BASE UNIT: hidden on update (it cannot be changed there) */}
+          <div className={isEditMode ? "hidden" : ""}>
             <label className="block text-sm font-semibold mb-2">
               Base Unit *
             </label>
+            {isEditMode ? (
+              // Locked on update
+              <div
+                className="flex w-full items-center justify-between gap-2 rounded-lg border border-ink-200 bg-ink-100 px-4 py-3 text-ink-700 cursor-not-allowed"
+                title="Base Unit cannot be changed after the item is created"
+              >
+                <span className="truncate font-semibold">{unit || "—"}</span>
+                <svg className="h-4 w-4 shrink-0 text-ink-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <rect x="4" y="11" width="16" height="10" rx="2" />
+                  <path d="M8 11V7a4 4 0 1 1 8 0v4" />
+                </svg>
+              </div>
+            ) : (
             <select
               value={unit}
               onChange={(e) => setUnit(e.target.value)}
@@ -257,12 +294,19 @@ const AddRawMaterial = ({
               <option value="">
                 {unitLoading ? "Loading..." : "Select Unit"}
               </option>
+              {unitMissingFromList && (
+                <option value={unitMissingFromList}>{unitMissingFromList} (current)</option>
+              )}
               {unitList.map((u) => (
                 <option key={u.id} value={u.name}>
                   {u.name}
                 </option>
               ))}
             </select>
+            )}
+            {isEditMode && (
+              <p className="mt-1 text-xs text-ink-500">Base Unit can't be changed on update.</p>
+            )}
           </div>
 
           {/* CONVERSION UNIT */}

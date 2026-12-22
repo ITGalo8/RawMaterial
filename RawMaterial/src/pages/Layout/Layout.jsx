@@ -43,7 +43,11 @@ const Layout = () => {
   const roleLabel = user?.role === "Admin" ? "Super Admin" : user?.role;
 
   return (
-    <div className="min-h-screen w-full bg-ink-50">
+    <div
+      className="min-h-screen w-full bg-ink-50"
+      // Sidebar width, so full-page views (e.g. Update Purchase Order) can sit beside the sidebar
+      style={{ "--sidebar-w": collapsed ? "76px" : "16rem" }}
+    >
       <SideMenubar
         collapsed={collapsed}
         mobileOpen={mobileOpen}
@@ -57,9 +61,9 @@ const Layout = () => {
         }`}
       >
         {/* Top bar */}
-        <header className="h-16 shrink-0 sticky top-0 z-30 flex items-center gap-3 px-4 sm:px-6 bg-white/90 backdrop-blur border-b border-ink-200">
+        <header className="h-16 shrink-0 sticky top-0 z-30 flex items-center gap-3 px-3 sm:px-6 lg:px-8 bg-white/90 backdrop-blur-md border-b border-ink-200">
           <button
-            className="lg:hidden h-10 w-10 rounded-lg flex items-center justify-center bg-ink-950 text-brand-400"
+            className="lg:hidden h-10 w-10 shrink-0 rounded-lg flex items-center justify-center bg-ink-950 text-brand-400 shadow-sm transition hover:bg-ink-800 active:scale-95"
             onClick={() => setMobileOpen(true)}
             aria-label="Open menu"
           >
@@ -67,18 +71,23 @@ const Layout = () => {
           </button>
 
           <div className="flex items-center gap-3 min-w-0">
-            <span className="hidden sm:block h-6 w-1.5 rounded-full bg-brand-400" />
-            <h1 className="text-lg font-bold text-ink-950 truncate">{title}</h1>
+            <span className="hidden sm:block h-7 w-1 rounded-full bg-brand-400" />
+            <div className="min-w-0 leading-tight">
+              <div className="hidden sm:block text-[11px] font-medium uppercase tracking-[0.12em] text-ink-400">
+                Galo Energy · Raw Material
+              </div>
+              <h1 className="text-base sm:text-lg font-semibold tracking-tight text-ink-950 truncate">{title}</h1>
+            </div>
           </div>
 
           {user && (
-            <div className="ml-auto flex items-center gap-3">
+            <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
               {PO_APPROVER_ROLES.includes(user.role) && <NotificationBell />}
-              <div className="hidden sm:block text-right leading-tight">
+              <div className="hidden md:block text-right leading-tight">
                 <div className="text-sm font-semibold text-ink-900">{user.name || user.email}</div>
                 <div className="text-xs text-ink-500 capitalize">{roleLabel}</div>
               </div>
-              <div className="h-9 w-9 rounded-full bg-ink-950 text-brand-400 font-bold text-sm flex items-center justify-center">
+              <div className="h-9 w-9 rounded-full bg-ink-950 text-brand-400 font-semibold text-sm flex items-center justify-center">
                 {getInitials(user.name || user.email)}
               </div>
             </div>
