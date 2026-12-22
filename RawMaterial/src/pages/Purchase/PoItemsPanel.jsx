@@ -227,8 +227,9 @@ const PoItemsPanel = ({ rows, formatDate, onClose, compact = false, scroll = fal
                 <col className="w-[84px]" />
                 <col className="w-[200px]" />
               </colgroup>
-              <thead className={scroll || fill ? "sticky top-0 z-10 bg-white shadow-[0_1px_0_#E2E2DE]" : "bg-white"}>
-                <tr className="border-b border-ink-200 text-left text-[11px] font-semibold uppercase tracking-wider text-ink-500">
+              {/* Black header with a yellow underline (same as the PO list) */}
+              <thead className={`[&_th]:bg-ink-950 [&_th]:shadow-[inset_0_-2px_0_#FACC15] ${scroll || fill ? "sticky top-0 z-10" : ""}`}>
+                <tr className="text-left text-[11px] font-semibold uppercase tracking-wider text-white">
                   <th className="px-4 py-2.5">#</th>
                   <th className="px-3 py-2.5">Item</th>
                   <th className="px-3 py-2.5 text-right">Ordered</th>
