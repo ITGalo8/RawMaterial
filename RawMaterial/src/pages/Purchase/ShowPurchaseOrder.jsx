@@ -1764,7 +1764,7 @@ const ShowPurchaseOrder = () => {
   };
 
   const RowButtons = ({ po, stretch = false }) => (
-    <div className={`flex flex-nowrap items-center gap-1.5 ${stretch ? "" : "justify-end"}`}>
+    <div className={`flex items-center gap-1.5 ${stretch ? "flex-wrap [&>*]:min-w-[5.5rem]" : "flex-nowrap justify-end"}`}>
       <button
         onClick={() => handleDownload(po.id, po?.poNumber)}
         disabled={downloadLoading}
@@ -1807,8 +1807,8 @@ const ShowPurchaseOrder = () => {
   );
 
   return (
-    <div className="p-4 sm:p-6 xl:flex xl:h-[calc(100vh-4rem)] xl:flex-col">
-      <div className="mx-auto w-full max-w-[1600px] space-y-3 xl:flex xl:min-h-0 xl:flex-1 xl:flex-col">
+    <div className="p-4 sm:p-6 md:flex md:h-[calc(100vh-4rem)] md:flex-col">
+      <div className="mx-auto w-full max-w-[1600px] space-y-3 md:flex md:min-h-0 md:flex-1 md:flex-col">
         {/* Search Section: one slim row (labels kept for screen readers only) */}
         <form
           className="card p-2.5"
@@ -1817,7 +1817,7 @@ const ShowPurchaseOrder = () => {
             poSearch(1, itemsPerPage, { fresh: true });
           }}
         >
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,0.6fr)_minmax(0,2fr)_minmax(0,1fr)_auto] lg:items-center">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(8.5rem,0.6fr)_minmax(0,2fr)_minmax(11rem,1fr)_auto] lg:items-center">
             <div>
               <label className="sr-only" htmlFor="po-type-filter">Type</label>
               <select
@@ -1888,7 +1888,7 @@ const ShowPurchaseOrder = () => {
         </form>
 
         {/* PO list */}
-        <div className="card overflow-hidden xl:flex xl:min-h-0 xl:flex-1 xl:flex-col">
+        <div className="card overflow-hidden md:flex md:min-h-0 md:flex-1 md:flex-col">
 
           {poListing.length === 0 ? (
             <div className="py-16 text-center">
@@ -1905,9 +1905,9 @@ const ShowPurchaseOrder = () => {
             </div>
           ) : (
             <>
-              {/* Desktop table: only the rows scroll, inside this box; the header row stays on top */}
-              <div className="relative hidden overflow-y-auto overscroll-contain xl:block xl:min-h-0 xl:flex-1">
-                <table className="table table-compact w-full table-fixed">
+              {/* Table (tablet and up): rows scroll inside this box (sideways too on narrow screens); the black header row stays on top */}
+              <div className="relative hidden overflow-auto overscroll-contain md:block md:min-h-0 md:flex-1">
+                <table className="table table-compact w-full min-w-[1080px] table-fixed">
                   <colgroup>
                     <col className="w-10" />
                     <col className="w-[17%]" />
@@ -1919,7 +1919,7 @@ const ShowPurchaseOrder = () => {
                     <col className="w-[23%]" />
                   </colgroup>
                   {/* Header stays fixed at the top of the scroll box */}
-                  <thead className="[&_th]:sticky [&_th]:top-0 [&_th]:z-20 [&_th]:bg-ink-50 [&_th]:shadow-[inset_0_-1px_0_#E2E2DE]">
+                  <thead className="[&_th]:sticky [&_th]:top-0 [&_th]:z-20 [&_th]:!bg-ink-950 [&_th]:!text-white [&_th]:shadow-[inset_0_-2px_0_#FACC15]">
                     <tr>
                       <th>#</th>
                       <th>Purchase Order</th>
@@ -1928,7 +1928,7 @@ const ShowPurchaseOrder = () => {
                       <th className="!text-center">Items</th>
                       <th className="!text-right">Amount</th>
                       <th>Status</th>
-                      <th className="!text-right">Actions</th>
+                      <th className="!text-right max-xl:right-0 max-xl:!z-30">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1962,7 +1962,12 @@ const ShowPurchaseOrder = () => {
                           <span className={`badge ${getStatusColor(po?.status)}`}>{getStatusLabel(po?.status)}</span>
                           <TransferInfo po={po} />
                         </td>
-                        <td>
+                        {/* Pinned to the right edge while the table scrolls sideways (below xl) */}
+                        <td
+                          className={`max-xl:sticky max-xl:right-0 max-xl:z-10 max-xl:shadow-[-10px_0_10px_-10px_rgba(11,11,10,0.25)] ${
+                            selectedOrder === po.id ? "bg-ink-50" : "bg-white [tr:hover>&]:bg-ink-50"
+                          }`}
+                        >
                           <RowButtons po={po} />
                         </td>
                       </tr>
@@ -1972,7 +1977,7 @@ const ShowPurchaseOrder = () => {
               </div>
 
               {/* Mobile / tablet cards */}
-              <div className="grid gap-3 p-3 md:grid-cols-2 xl:hidden">
+              <div className="grid gap-3 p-3 sm:grid-cols-2 md:hidden">
                 {poListing.map((po) => (
                   <div
                     key={po.id}

@@ -558,7 +558,7 @@ const AddVendor = () => {
     } else if (name === "vendorPanCard") {
       processedValue = value ? value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10) : "";
     } else if (name === "accountNumber") {
-      processedValue = value.replace(/[^0-9]/g, "").slice(0, 18);
+      processedValue = value.replace(/[^0-9]/g, "").slice(0, 30); // account numbers can be up to 30 digits
     } else if (name === "ifscCode") {
       processedValue = value ? value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 11) : "";
     }
@@ -1367,7 +1367,7 @@ const AddVendor = () => {
                   onChange={handleChange}
                   className={inputCls(fieldErrors.accountNumber)}
                   placeholder="Account number"
-                  maxLength={18}
+                  maxLength={30}
                 />
               </Field>
 
