@@ -1936,7 +1936,7 @@ const ShowPurchaseOrder = () => {
                       <tr key={po.id} className={selectedOrder === po.id ? "!bg-ink-50 shadow-[inset_3px_0_0_#FACC15]" : ""}>
                         <td className="text-xs text-ink-400 tabular-nums">{(currentPage - 1) * itemsPerPage + index + 1}</td>
                         <td>
-                          <div className="inline-block whitespace-nowrap rounded-md bg-brand-400 px-2 py-0.5 text-[13px] font-semibold leading-tight tracking-tight text-ink-950">{po?.poNumber || "N/A"}</div>
+                          <div className="break-words text-[13px] font-semibold leading-snug tracking-tight text-ink-950 [overflow-wrap:anywhere]" title={po?.poNumber || ""}>{po?.poNumber || "N/A"}</div>
                           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-ink-500">
                             {formatDate(po?.poDate)}
                             <TypeBadge type={po?.type} />
@@ -1985,7 +1985,7 @@ const ShowPurchaseOrder = () => {
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="inline-block whitespace-nowrap rounded-md bg-brand-400 px-2 py-0.5 text-[13px] font-semibold leading-tight tracking-tight text-ink-950">{po?.poNumber || "N/A"}</div>
+                        <div className="break-words text-[13px] font-semibold leading-snug tracking-tight text-ink-950 [overflow-wrap:anywhere]" title={po?.poNumber || ""}>{po?.poNumber || "N/A"}</div>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-ink-500">
                           {formatDate(po?.poDate)}
                           <TypeBadge type={po?.type} />
