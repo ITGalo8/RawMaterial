@@ -850,7 +850,7 @@ const ShowPurchaseOrder = () => {
               modelNumber: item?.modelNumber || "",
               itemDetail: item?.itemDetail || "",
               unit: item?.unit || "",
-              quantity: item?.quantity || "1",
+              quantity: item?.quantity ?? "1",
               rate: item?.rate || "",
               gstRate: item?.gstRate || "",
               total: item?.total || "",
@@ -913,7 +913,7 @@ const ShowPurchaseOrder = () => {
             modelNumber: item.modelNumber || "",
             itemDetail: item.itemDetail || "",
             unit: item.unit || "",
-            quantity: item.quantity || "1",
+            quantity: item.quantity ?? "1",
             rate: item.rate || "",
             gstRate: item.gstRate || "",
             total: item.total || "",
@@ -957,15 +957,17 @@ const ShowPurchaseOrder = () => {
     const quantity = parseFloat(currentItem.quantity) || 0;
     const rate = parseFloat(currentItem.rate) || 0;
     const total = parseFloat(currentItem.total) || 0;
+    // A typed 0 is a real quantity (the update must allow it), unlike an empty box
+    const qtyEntered = String(currentItem.quantity ?? "").trim() !== "" && !Number.isNaN(parseFloat(currentItem.quantity));
 
     if (field === "quantity") {
-      if (rate > 0 && quantity > 0) {
+      if (rate > 0 && qtyEntered) {
         currentItem.total = (rate * quantity).toFixed(3);
       } else if (total > 0 && quantity > 0) {
         currentItem.rate = (total / quantity).toFixed(3);
       }
     } else if (field === "rate") {
-      if (quantity > 0 && rate > 0) {
+      if (qtyEntered && rate > 0) {
         currentItem.total = (rate * quantity).toFixed(3);
       } else if (total > 0 && rate > 0) {
         currentItem.quantity = Math.round(total / rate).toString();
@@ -973,7 +975,7 @@ const ShowPurchaseOrder = () => {
     } else if (field === "total") {
       if (quantity > 0 && total > 0) {
         currentItem.rate = (total / quantity).toFixed(3);
-      } else if (rate > 0 && total > 0) {
+      } else if (rate > 0 && total > 0 && !qtyEntered) {
         currentItem.quantity = Math.round(total / rate).toString();
       }
     }
@@ -1269,7 +1271,8 @@ const ShowPurchaseOrder = () => {
       };
 
       const rate = parseFloat(newItems[index].rate) || 0;
-      const quantity = parseFloat(newItems[index].quantity) || 1;
+      const parsedQty = parseFloat(newItems[index].quantity);
+      const quantity = Number.isNaN(parsedQty) ? 1 : parsedQty;
       newItems[index].total = (rate * quantity).toFixed(3);
 
       return {
