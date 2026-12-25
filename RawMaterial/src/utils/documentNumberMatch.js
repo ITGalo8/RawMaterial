@@ -4,7 +4,7 @@
 // - Scanned PDFs and images: pages are OCR'd with tesseract.js (slower, may misread).
 
 let pdfjsPromise = null;
-const loadPdfjs = () => {
+export const loadPdfjs = () => {
   if (!pdfjsPromise) {
     pdfjsPromise = Promise.all([
       import("pdfjs-dist"),

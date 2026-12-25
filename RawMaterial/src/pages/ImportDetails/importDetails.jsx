@@ -16,6 +16,7 @@ import {
 import Api from "../../auth/Api";
 import { toFileUrl } from "../Contractor/helpers";
 import { formatInr, formatInrShort, isAmountKind } from "./amount";
+import { readOutOfCharge } from "./outOfChargePdf";
 
 // PO import details API (frontend guide, Dec 19 2026):
 // 1. POST /common/uploadFile (multipart, field "file") -> data.fileUrl
@@ -27,6 +28,8 @@ const SAVE_URL = "/v2/purchase/purchase-orders/import-details";
 const MAX_FILE_MB = 10;
 const MAX_CONTAINERS = 100;
 const ACCEPT = ".pdf,.jpg,.jpeg,.png,.webp";
+// Uploading this document (PDF) also fills the form fields from it
+const AUTO_FILL_DOC = "out_of_charge_copy_doc";
 const REQUIRED_FIELDS = new Set(["boe_no"]);
 
 // Document fields, grouped as in the API guide. Names are spelled exactly as the API expects.
@@ -130,6 +133,7 @@ const FIELD_SECTIONS = [
   },
 ];
 const FIELDS = FIELD_SECTIONS.flatMap((s) => s.fields);
+const FIELD_LABELS = Object.fromEntries(FIELDS.map(([key, label]) => [key, label]));
 const FIELD_KEYS = new Set(FIELDS.map(([key]) => key));
 const EMPTY_VALUES = Object.fromEntries(FIELDS.map(([key]) => [key, ""]));
 
@@ -400,10 +404,14 @@ const ImportDetailsForm = ({ poId }) => {
   const poNumber = state?.poNumber;
 
   const [values, setValues] = useState(EMPTY_VALUES);
+  const valuesRef = useRef(values); // latest values, for the fill that runs after an upload
+  valuesRef.current = values;
   const [docs, setDocs] = useState({}); // doc key -> fileUrl path from the upload API
   const [uploading, setUploading] = useState({}); // doc key -> true while uploading
   const [docErrors, setDocErrors] = useState({});
   const [containers, setContainers] = useState([]); // [{ container_no, seal_no }]
+  const containersRef = useRef(containers); // latest rows, like valuesRef
+  containersRef.current = containers;
   const [containerCount, setContainerCount] = useState(""); // the "Number of containers" box (text so it can be cleared)
   const [importType, setImportType] = useState("DIRECT"); // "DIRECT" | "THIRD_PARTY"
   const isThirdParty = importType === "THIRD_PARTY";
@@ -440,6 +448,81 @@ const ImportDetailsForm = ({ poId }) => {
     clearFieldError(key);
   };
 
+  // Fill the form from the text of an Out of Charge Copy. Fields the PDF does not give are left alone;
+  // values already entered that differ are replaced only after a confirm.
+  const fillFromOutOfCharge = (result) => {
+    window.scrollTo({ top: 0, behavior: "smooth" }); // the fields and the message are above the documents
+    if (!result) {
+      setNotice(
+        "Out of Charge Copy uploaded, but its details could not be read. Auto-fill needs the original ICEGATE PDF, not a scan or photo. Enter the details yourself.",
+      );
+      return;
+    }
+    const current = valuesRef.current;
+    const found = Object.entries(result.values).filter(([, v]) => v !== "");
+    const isAmount = (key) => FIELDS.some(([k, , kind]) => k === key && isAmountKind(kind));
+    const differs = ([key, v]) => {
+      const old = String(current[key] ?? "").trim();
+      return old !== "" && (isAmount(key) ? Number(old) !== Number(v) : old !== v);
+    };
+    const conflicts = found.filter(differs);
+
+    // Containers: the PDF gives the numbers only. Seal numbers already typed stay with their container.
+    const pdfContainers = result.containers.slice(0, MAX_CONTAINERS);
+    const rows = containersRef.current.map((r) => ({
+      container_no: String(r.container_no).trim().toUpperCase(),
+      seal_no: String(r.seal_no).trim(),
+    }));
+    // A typed row would be lost when its container is not in the PDF
+    const lostRows = rows.filter((r) => (r.container_no || r.seal_no) && !pdfContainers.includes(r.container_no));
+    const containersDiffer = pdfContainers.length > 0 && lostRows.length > 0;
+
+    const replace =
+      (conflicts.length > 0 || containersDiffer) &&
+      window.confirm(
+        `These details differ from the Out of Charge Copy:\n\n${conflicts
+          .map(([key, v]) => `${FIELD_LABELS[key]}: ${current[key]} → ${v}`)
+          .concat(
+            containersDiffer
+              ? `Containers not in the PDF: ${lostRows.map((r) => r.container_no || `(seal ${r.seal_no})`).join(", ")}`
+              : [],
+          )
+          .join("\n")}\n\nReplace them with the values from the PDF? (Cancel keeps yours and fills only the empty fields.)`,
+      );
+    const fill = Object.fromEntries(replace ? found : found.filter((entry) => !differs(entry)));
+    setValues((prev) => ({ ...prev, ...fill }));
+    const fillContainers = pdfContainers.length > 0 && (replace || !containersDiffer);
+    if (fillContainers) {
+      setContainers(
+        pdfContainers.map((no) => ({
+          container_no: no,
+          seal_no: rows.find((r) => r.container_no === no)?.seal_no || "",
+        })),
+      );
+      setContainerCount(String(pdfContainers.length));
+    }
+    setFieldErrors((prev) =>
+      Object.fromEntries(
+        Object.entries(prev).filter(([key]) => !(key in fill) && !(fillContainers && key === "container_details")),
+      ),
+    );
+
+    const missing = Object.keys(result.values).filter((key) => result.values[key] === "");
+    setNotice(
+      [
+        `Details filled from the Out of Charge Copy (BOE ${result.values.boe_no}). Check them before saving.`,
+        fillContainers && `${pdfContainers.length} container number(s) filled; enter their seal numbers.`,
+        !result.containers.length && "No container numbers found in the PDF.",
+        result.containers.length > MAX_CONTAINERS &&
+          `The PDF has ${result.containers.length} containers; only the first ${MAX_CONTAINERS} can be entered.`,
+        missing.length && `Not found in the PDF: ${missing.map((key) => FIELD_LABELS[key]).join(", ")}.`,
+        ...result.warnings,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    );
+  };
+
   // Step 1: upload right away and keep the returned path
   const uploadDoc = (key) => async (file) => {
     if (file.size > MAX_FILE_MB * 1024 * 1024) {
@@ -453,6 +536,14 @@ const ImportDetailsForm = ({ poId }) => {
     setUploading((prev) => ({ ...prev, [key]: true }));
     setDocErrors((prev) => ({ ...prev, [key]: "" }));
     clearFieldError(key);
+    // Read the picked file while it uploads; a file that cannot be read never blocks the upload
+    const reading =
+      key === AUTO_FILL_DOC
+        ? (/\.pdf$/i.test(file.name) ? readOutOfCharge(file) : Promise.resolve(null)).catch((error) => {
+            console.error("Error reading the Out of Charge Copy:", error);
+            return null;
+          })
+        : null;
     try {
       const form = new FormData();
       form.append("file", file); // field name must be "file"
@@ -460,6 +551,7 @@ const ImportDetailsForm = ({ poId }) => {
       const path = res?.data?.data?.fileUrl;
       if (!path) throw new Error("No file path returned");
       setDocs((prev) => ({ ...prev, [key]: path }));
+      if (reading) fillFromOutOfCharge(await reading);
     } catch (error) {
       console.error(`Error uploading ${key}:`, error);
       setDocErrors((prev) => ({ ...prev, [key]: apiMessage(error, "Upload failed. Try again.") }));
@@ -1002,7 +1094,8 @@ const ImportDetailsForm = ({ poId }) => {
             <div className="card-header">
               <h3 className="card-title">Documents</h3>
               <p className="text-xs text-ink-500">
-                PDF or image, up to {MAX_FILE_MB} MB each. Each file uploads as soon as you pick it.
+                PDF or image, up to {MAX_FILE_MB} MB each. Each file uploads as soon as you pick it. The Out of Charge
+                Copy PDF also fills the details above.
               </p>
             </div>
             <div className="card-body space-y-5">
