@@ -4,7 +4,7 @@ import { useDraftState } from './useDraftState'
 import ClearDraftButton from './ClearDraftButton'
 import MultiSelect from '../../components/dropdown/MultiSelect'
 import SearchableSelect from '../../components/dropdown/SearchableSelect'
-import { fetchAllMegaProjects, fetchTableConfigurations } from './megaProjectApi'
+import { fetchAllMegaProjects, fetchTableConfigurations, MAX_ITEMS_PER_REQUEST } from './megaProjectApi'
 
 // Optional per-item fields: [name, label, input type]
 const OPTIONAL_FIELDS = [
@@ -21,7 +21,7 @@ const emptyRow = () => ({
   no_of_set_table: '',
 })
 
-// One item in the API format: quantity and no_of_set_table as numbers,
+// One item in the API format: quantity and no_of_set_table as whole numbers,
 // other values as strings, empty optional fields left out.
 const toPayloadItem = (itemId, row) => {
   const out = {
@@ -87,6 +87,11 @@ const ModuleMountingStructure = () => {
 
     if (!selectedMegaProjectId || !tableConfigName || selectedItemIds.length === 0) {
       setError('Mega project, table config name and at least one item are required')
+      return
+    }
+
+    if (selectedItemIds.length > MAX_ITEMS_PER_REQUEST) {
+      setError(`Select at most ${MAX_ITEMS_PER_REQUEST} items per request`)
       return
     }
 
@@ -268,7 +273,7 @@ const ModuleMountingStructure = () => {
                     onChange={(event) => handleRowChange(itemId, 'quantity', event.target.value)}
                     className="input w-full"
                     min="0"
-                    step="any"
+                    step="1"
                     required
                   />
                 </div>
@@ -285,7 +290,7 @@ const ModuleMountingStructure = () => {
                       onChange={(event) => handleRowChange(itemId, name, event.target.value)}
                       className="input w-full"
                       min={type === 'number' ? '0' : undefined}
-                      step={type === 'number' ? 'any' : undefined}
+                      step={type === 'number' ? (name === 'no_of_set_table' ? '1' : 'any') : undefined}
                     />
                   </div>
                 ))}

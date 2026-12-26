@@ -1,6 +1,24 @@
 import Api from '../../auth/Api'
 
-// GET /v2/mega-project/show — page and limit are required; search and sortOrder are optional.
+// The API returns at most 100 rows per page and accepts at most 500 items per request
+const MAX_PAGE_SIZE = 100
+export const MAX_ITEMS_PER_REQUEST = 500
+
+// Every row of a paginated list endpoint, page by page (for dropdowns)
+const fetchAllPages = async (url, invalidMessage) => {
+  const all = []
+  let totalPages = 1
+  for (let page = 1; page <= totalPages; page += 1) {
+    const response = await Api.get(url, { params: { page, limit: MAX_PAGE_SIZE } })
+    const rows = Array.isArray(response.data) ? response.data : response.data?.data
+    if (!Array.isArray(rows)) throw new Error(invalidMessage)
+    all.push(...rows)
+    totalPages = Number(response.data?.pagination?.totalPages) || 1
+  }
+  return all
+}
+
+// GET /v2/mega-project/show — page, limit (max 100), search and sortOrder
 export const fetchMegaProjectsPage = async ({ page = 1, limit = 10, search = '', sortOrder = '' } = {}) => {
   const params = { page, limit }
   if (search.trim()) params.search = search.trim()
@@ -12,23 +30,19 @@ export const fetchMegaProjectsPage = async ({ page = 1, limit = 10, search = '',
 }
 
 // Every mega project, page by page (for dropdowns)
-export const fetchAllMegaProjects = async () => {
-  const limit = 100
-  const first = await fetchMegaProjectsPage({ page: 1, limit })
-  const totalPages = Number(first.pagination.totalPages) || 1
-  const all = [...first.data]
-  for (let page = 2; page <= totalPages; page += 1) {
-    const next = await fetchMegaProjectsPage({ page, limit })
-    all.push(...next.data)
-  }
-  return all
-}
+export const fetchAllMegaProjects = () =>
+  fetchAllPages('/v2/mega-project/show', 'Invalid mega projects response')
 
-// GET /v2/mega-project/table-configuration/show -> the configurations as the API returns them
+// Every PV module, page by page (for dropdowns)
+export const fetchAllPvModules = () =>
+  fetchAllPages('/v2/mega-project/pv-module/show', 'Invalid PV module response')
+
+// GET /v2/mega-project/table-configuration/show -> every configuration as the API returns it
 export const fetchTableConfigurationList = async () => {
-  const response = await Api.get('/v2/mega-project/table-configuration/show')
-  const list = Array.isArray(response.data) ? response.data : response.data?.data
-  if (!Array.isArray(list)) throw new Error('Invalid table configuration response')
+  const list = await fetchAllPages(
+    '/v2/mega-project/table-configuration/show',
+    'Invalid table configuration response'
+  )
   return list.filter((c) => typeof c?.name === 'string' && c.name.trim())
 }
 

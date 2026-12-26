@@ -4,13 +4,12 @@ import { useDraftState } from './useDraftState'
 import ClearDraftButton from './ClearDraftButton'
 import MultiSelect from '../../components/dropdown/MultiSelect'
 import SearchableSelect from '../../components/dropdown/SearchableSelect'
-import { fetchAllMegaProjects, fetchTableConfigurations } from './megaProjectApi'
+import { fetchAllMegaProjects, fetchTableConfigurations, MAX_ITEMS_PER_REQUEST } from './megaProjectApi'
 
-// Per-item fields, in the order they are shown and sent
+// Optional per-item fields, in the order they are shown and sent
 const ITEM_FIELDS = [
   ['sectinal_details', 'Sectinal Details', 'text'],
   ['grade_of_steel', 'Grade of Steel', 'text'],
-  ['material', 'Material', 'text'],
   ['material_thikness', 'Material Thickness', 'text'],
   ['length', 'Length', 'number'],
   ['unit_weight', 'Unit Weight', 'number'],
@@ -23,11 +22,12 @@ const ITEM_FIELDS = [
 
 const emptyRow = () => ({
   quantity: '',
+  material: '',
   item_type: '',
   ...Object.fromEntries(ITEM_FIELDS.map(([name]) => [name, ''])),
 })
 
-// One item in the API format: quantity as a number, other values as strings,
+// One item in the API format: quantity as a whole number, other values as strings,
 // empty optional fields left out.
 const toPayloadItem = (itemId, row) => {
   const out = { item_Id: itemId, quantity: Number(row.quantity) }
@@ -35,6 +35,7 @@ const toPayloadItem = (itemId, row) => {
     const value = String(row[name] ?? '').trim()
     if (value !== '') out[name] = value
   })
+  out.material = String(row.material ?? '').trim()
   out.item_type = String(row.item_type ?? '').trim()
   return out
 }
@@ -98,6 +99,11 @@ const MegaProjectStructure = () => {
 
     if (!selectedMegaProjectId || !tableConfigName || selectedItemIds.length === 0) {
       setError('Mega project, table config name and at least one item are required')
+      return
+    }
+
+    if (selectedItemIds.length > MAX_ITEMS_PER_REQUEST) {
+      setError(`Select at most ${MAX_ITEMS_PER_REQUEST} items per request`)
       return
     }
 
@@ -300,7 +306,22 @@ const MegaProjectStructure = () => {
                     onChange={(event) => handleRowChange(itemId, 'quantity', event.target.value)}
                     className="input w-full"
                     min="0"
-                    step="any"
+                    step="1"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor={fieldId('material')} className="block text-xs font-medium text-ink-700 mb-1">
+                    Material <span className="text-red-600">*</span>
+                  </label>
+                  <input
+                    id={fieldId('material')}
+                    type="text"
+                    value={row.material}
+                    onChange={(event) => handleRowChange(itemId, 'material', event.target.value)}
+                    className="input w-full"
+                    placeholder="e.g. Galvalume"
                     required
                   />
                 </div>

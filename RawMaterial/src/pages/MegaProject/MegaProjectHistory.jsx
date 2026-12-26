@@ -32,6 +32,12 @@ const itemCounts = (project) => {
 const configList = (project) =>
   Array.isArray(project.table_configuration) ? project.table_configuration.filter(Boolean) : []
 
+// table_plate is JSON in the API, so it may be an object or array, not only text
+const plateText = ({ table_plate: plate }) => {
+  if (plate === null || plate === undefined) return ''
+  return typeof plate === 'object' ? JSON.stringify(plate) : String(plate)
+}
+
 // ---------- small building blocks ----------
 
 const ConfigChips = ({ configs }) =>
@@ -216,7 +222,10 @@ const MegaProjectHistory = () => {
               <Field label="Plant DC" value={show(project.plant_capacity_dc)} />
               <Field label="Tilt Angle" value={show(project.tilt_angle)} />
               <Field label="PV Datasheet" value={show(project.pv_module_datasheet)} />
-              {project.table_plate && <Field label="Table Plate" value={project.table_plate} />}
+              <Field label="Modules in Plant" value={show(project.module_in_plant)} />
+              <Field label="Weight per MWp" value={show(project.weight_per_mw_peak)} />
+              <Field label="Weight for Complete Plant" value={show(project.weight_for_complete_plant)} />
+              {plateText(project) && <Field label="Table Plate" value={plateText(project)} />}
             </dl>
 
             <div>
@@ -375,9 +384,9 @@ const MegaProjectHistory = () => {
                           </td>
                           <td>
                             <ConfigChips configs={configList(project)} />
-                            {project.table_plate && (
+                            {plateText(project) && (
                               <div className="mt-1.5 text-xs text-ink-500">
-                                Table Plate: <span className="text-ink-800">{project.table_plate}</span>
+                                Table Plate: <span className="break-words text-ink-800">{plateText(project)}</span>
                               </div>
                             )}
                           </td>
@@ -419,7 +428,7 @@ const MegaProjectHistory = () => {
                         <Field label="Consultant" value={show(project.consultant)} />
                         <Field label="EPC" value={show(project.epc)} />
                         <Field label="PV Datasheet" value={show(project.pv_module_datasheet)} />
-                        {project.table_plate && <Field label="Table Plate" value={project.table_plate} />}
+                        {plateText(project) && <Field label="Table Plate" value={plateText(project)} />}
                       </dl>
 
                       <div className="mt-3 flex gap-1.5 text-xs text-ink-700">

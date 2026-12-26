@@ -3,6 +3,7 @@ import Api from '../../auth/Api'
 import { useDraftState } from './useDraftState'
 import ClearDraftButton from './ClearDraftButton'
 import MultiSelect from '../../components/dropdown/MultiSelect'
+import { fetchAllPvModules, fetchTableConfigurations } from './megaProjectApi'
 
 const INITIAL_FORM_DATA = {
   name: '',
@@ -16,6 +17,9 @@ const INITIAL_FORM_DATA = {
   pv_module_datasheet: '',
   site_location: '',
   tilt_angle: '',
+  module_in_plant: '',
+  weight_per_mw_peak: '',
+  weight_for_complete_plant: '',
 }
 
 const MegaProjectCreate = () => {
@@ -35,27 +39,9 @@ const MegaProjectCreate = () => {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    const fetchTableConfigurations = async () => {
+    const loadTableConfigurations = async () => {
       try {
-        const response = await Api.get('/v2/mega-project/table-configuration/show')
-        const configurations = Array.isArray(response.data)
-          ? response.data
-          : response.data?.data
-
-        if (!Array.isArray(configurations)) {
-          throw new Error('Invalid table configuration response')
-        }
-
-        setTableConfigurations(
-          configurations
-            .filter((configuration) =>
-              typeof configuration?.name === 'string' && configuration.name.trim()
-            )
-            .map((configuration) => ({
-              id: configuration.name,
-              name: configuration.name,
-            }))
-        )
+        setTableConfigurations(await fetchTableConfigurations())
       } catch (requestError) {
         setTableConfigurationError(
           requestError.response?.data?.message ||
@@ -67,20 +53,13 @@ const MegaProjectCreate = () => {
       }
     }
 
-    fetchTableConfigurations()
+    loadTableConfigurations()
   }, [])
 
   useEffect(() => {
     const fetchPvModules = async () => {
       try {
-        const response = await Api.get('/v2/mega-project/pv-module/show', {
-          params: { page: 1, limit: 1000 },
-        })
-        const modules = Array.isArray(response.data) ? response.data : response.data?.data
-
-        if (!Array.isArray(modules)) {
-          throw new Error('Invalid PV module response')
-        }
+        const modules = await fetchAllPvModules()
 
         setPvModules(
           modules
@@ -391,6 +370,54 @@ const MegaProjectCreate = () => {
               id="tilt_angle"
               name="tilt_angle"
               value={formData.tilt_angle}
+              onChange={handleChange}
+              className={fieldClassName}
+              required
+              disabled={loading}
+            />
+          </div>
+
+          <div>
+            <label htmlFor="module_in_plant" className="block text-sm font-medium text-ink-700 mb-1">
+              Modules in Plant <span className="text-red-600">*</span>
+            </label>
+            <input
+              type="text"
+              id="module_in_plant"
+              name="module_in_plant"
+              value={formData.module_in_plant}
+              onChange={handleChange}
+              className={fieldClassName}
+              required
+              disabled={loading}
+            />
+          </div>
+
+          <div>
+            <label htmlFor="weight_per_mw_peak" className="block text-sm font-medium text-ink-700 mb-1">
+              Weight per MWp <span className="text-red-600">*</span>
+            </label>
+            <input
+              type="text"
+              id="weight_per_mw_peak"
+              name="weight_per_mw_peak"
+              value={formData.weight_per_mw_peak}
+              onChange={handleChange}
+              className={fieldClassName}
+              required
+              disabled={loading}
+            />
+          </div>
+
+          <div>
+            <label htmlFor="weight_for_complete_plant" className="block text-sm font-medium text-ink-700 mb-1">
+              Weight for Complete Plant <span className="text-red-600">*</span>
+            </label>
+            <input
+              type="text"
+              id="weight_for_complete_plant"
+              name="weight_for_complete_plant"
+              value={formData.weight_for_complete_plant}
               onChange={handleChange}
               className={fieldClassName}
               required

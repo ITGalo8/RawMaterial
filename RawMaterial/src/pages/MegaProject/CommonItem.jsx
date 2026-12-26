@@ -4,7 +4,7 @@ import { useDraftState } from './useDraftState'
 import ClearDraftButton from './ClearDraftButton'
 import MultiSelect from '../../components/dropdown/MultiSelect'
 import SearchableSelect from '../../components/dropdown/SearchableSelect'
-import { fetchAllMegaProjects } from './megaProjectApi'
+import { fetchAllMegaProjects, MAX_ITEMS_PER_REQUEST } from './megaProjectApi'
 
 const errorText = (requestError, fallback) =>
   requestError.response?.data?.message || requestError.message || fallback
@@ -102,6 +102,11 @@ const CommonItem = () => {
 
     if (!selectedMegaProjectId || selectedItemIds.length === 0) {
       setError('Select a mega project and at least one item')
+      return
+    }
+
+    if (selectedItemIds.length > MAX_ITEMS_PER_REQUEST) {
+      setError(`Select at most ${MAX_ITEMS_PER_REQUEST} items per request`)
       return
     }
 
