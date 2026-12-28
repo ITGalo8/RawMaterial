@@ -80,6 +80,11 @@ const AddRawMaterial = ({
   const unitMissingFromList =
     unit && !unitList.some((u) => u?.name === unit) ? unit : "";
 
+  // An existing item can't be renamed: a different name means a new item, so
+  // "Create New Item" replaces "Update Item" then
+  const nameChanged =
+    isEditMode && rawMaterialName.trim() !== String(editData?.name ?? "").trim();
+
   const buildPayload = () => {
     return {
       name: rawMaterialName,
@@ -107,6 +112,12 @@ const AddRawMaterial = ({
   const handleSubmit = async (e) => {
     e.preventDefault();
 
+    // Pressing Enter with a changed name must not update the existing item
+    if (nameChanged) {
+      handleCreateNew();
+      return;
+    }
+
     if (!rawMaterialName || !unit || !source || !hsnCode) {
       alert("Please fill all required fields");
       return;
@@ -118,6 +129,7 @@ const AddRawMaterial = ({
 
       if (isEditMode && editData?.id) {
         payload.id = editData.id;
+        payload.name = editData.name;
         // Base Unit cannot be changed on update: leave it out so the saved unit stays as it is
         delete payload.unit;
         const response = await Api.put("/common/item/update", payload);
@@ -242,15 +254,15 @@ const AddRawMaterial = ({
             <input
               value={rawMaterialName}
               onChange={(e) => setRawMaterialName(e.target.value)}
-              readOnly={isEditMode}
-              title={isEditMode ? "Item Name can't be changed on update" : undefined}
-              className={`w-full px-4 py-3 rounded-lg border ${
-                isEditMode ? "border-ink-200 bg-ink-100 text-ink-700 cursor-not-allowed" : ""
-              }`}
+              className="w-full px-4 py-3 rounded-lg border border-brand-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-400/40"
               required
             />
             {isEditMode && (
-              <p className="mt-1 text-xs text-ink-500">Item Name can't be changed on update.</p>
+              <p className="mt-1 text-xs text-ink-500">
+                {nameChanged
+                  ? "Name changed: this will be saved as a new item."
+                  : "Changing the name creates a new item."}
+              </p>
             )}
           </div>
 
@@ -260,7 +272,7 @@ const AddRawMaterial = ({
             <select
               value={source}
               onChange={(e) => setSource(e.target.value)}
-                            className={`w-full px-4 py-3 rounded-lg border`}
+                            className={`w-full px-4 py-3 rounded-lg border border-brand-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-400/40`}
 
               required
             >
@@ -294,7 +306,7 @@ const AddRawMaterial = ({
             <select
               value={unit}
               onChange={(e) => setUnit(e.target.value)}
-                            className={`w-full px-4 py-3 rounded-lg border`}
+                            className={`w-full px-4 py-3 rounded-lg border border-brand-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-400/40`}
 
               required
             >
@@ -325,7 +337,7 @@ const AddRawMaterial = ({
               value={conversionUnit}
               onChange={(e) => setConversionUnit(e.target.value)}
               disabled={!unit}
-              className="w-full px-4 py-3 rounded-lg border"
+              className="w-full px-4 py-3 rounded-lg border border-brand-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-400/40"
             >
               <option value="">Select Conversion Unit</option>
               {unitList.map((u) => (
@@ -348,7 +360,7 @@ const AddRawMaterial = ({
                 step="0.001"
                 value={conversionFactor}
                 onChange={(e) => setConversionFactor(e.target.value)}
-                className="flex-1 px-4 py-3 rounded-lg border"
+                className="flex-1 px-4 py-3 rounded-lg border border-brand-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-400/40"
               />
             </div>
           </div>
@@ -363,7 +375,7 @@ const AddRawMaterial = ({
               value={hsnCode}
               onChange={(e) => setHsnCode(e.target.value)}
               maxLength="10"
-              className="w-full px-4 py-3 rounded-lg border"
+              className="w-full px-4 py-3 rounded-lg border border-brand-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-400/40"
               required
             />
           </div>
@@ -377,29 +389,31 @@ const AddRawMaterial = ({
               rows="3"
               value={rawMaterialDescription}
               onChange={(e) => setRawMaterialDescription(e.target.value)}
-              className="w-full px-4 py-3 rounded-lg border resize-none"
+              className="w-full px-4 py-3 rounded-lg border border-brand-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-400/40 resize-none"
             />
           </div>
 
           {/* BUTTONS */}
           <div className="sm:col-span-2 flex gap-4">
-            <button
-              type="submit"
-              disabled={loading}
-              className={`h-[48px] rounded-lg bg-brand-400 font-semibold hover:bg-brand-500 transition-all ${
-                isEditMode ? "flex-1" : "w-full"
-              }`}
-            >
-              {loading
-                ? isEditMode
-                  ? "Updating..."
-                  : "Saving..."
-                : isEditMode
-                  ? "Update Item"
-                  : "Add Item"}
-            </button>
+            {!nameChanged && (
+              <button
+                type="submit"
+                disabled={loading}
+                className={`h-[48px] rounded-lg bg-brand-400 font-semibold hover:bg-brand-500 transition-all ${
+                  isEditMode ? "flex-1" : "w-full"
+                }`}
+              >
+                {loading
+                  ? isEditMode
+                    ? "Updating..."
+                    : "Saving..."
+                  : isEditMode
+                    ? "Update Item"
+                    : "Add Item"}
+              </button>
+            )}
 
-            {isEditMode && (
+            {nameChanged && (
               <button
                 type="button"
                 onClick={handleCreateNew}

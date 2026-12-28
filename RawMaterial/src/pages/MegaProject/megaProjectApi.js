@@ -36,6 +36,14 @@ export const fetchTableConfigurationList = async () => {
 export const fetchTableConfigurations = async () =>
   (await fetchTableConfigurationList()).map((c) => ({ id: c.name, name: c.name }))
 
+// GET /purchase/items -> [{ id, name, ... }]
+export const fetchItemList = async () => {
+  const response = await Api.get('/purchase/items')
+  const itemList = response?.data?.items
+  if (!Array.isArray(itemList)) throw new Error('Invalid items response')
+  return itemList
+}
+
 // GET /purchase/items -> { [itemId]: name }, to show names for item ids in BOM rows
 export const fetchItemNameMap = async () => {
   const response = await Api.get('/purchase/items')

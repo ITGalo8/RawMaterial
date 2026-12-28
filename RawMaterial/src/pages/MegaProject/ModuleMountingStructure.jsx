@@ -4,7 +4,8 @@ import { useDraftState } from './useDraftState'
 import ClearDraftButton from './ClearDraftButton'
 import MultiSelect from '../../components/dropdown/MultiSelect'
 import SearchableSelect from '../../components/dropdown/SearchableSelect'
-import { fetchAllMegaProjects, fetchTableConfigurations } from './megaProjectApi'
+import AddRawMaterialButton from './AddRawMaterialButton'
+import { fetchAllMegaProjects, fetchItemList, fetchTableConfigurations } from './megaProjectApi'
 
 // Optional per-item fields: [name, label, input type]
 const OPTIONAL_FIELDS = [
@@ -69,6 +70,16 @@ const ModuleMountingStructure = () => {
     }))
   }
 
+  // Refresh the list and select the new item so its details can be filled in
+  const handleRawMaterialAdded = (itemList, newItem) => {
+    setItems(itemList)
+    if (!newItem) return
+    setSelectedItemIds((current) =>
+      current.includes(newItem.id) ? current : [...current, newItem.id]
+    )
+    setRows((current) => ({ ...current, [newItem.id]: current[newItem.id] || emptyRow() }))
+  }
+
   const hasDraft = Boolean(selectedMegaProjectId) || Boolean(tableConfigName) || selectedItemIds.length > 0
 
   const clearDraft = () => {
@@ -120,10 +131,7 @@ const ModuleMountingStructure = () => {
   useEffect(() => {
     const fetchItems = async () => {
       try {
-        const response = await Api.get('/purchase/items')
-        const itemList = response?.data?.items
-        if (!Array.isArray(itemList)) throw new Error('Invalid items response')
-        setItems(itemList)
+        setItems(await fetchItemList())
       } catch (requestError) {
         setError(
           requestError.response?.data?.message || requestError.message || 'Failed to load items'
@@ -226,6 +234,11 @@ const ModuleMountingStructure = () => {
             placeholder="Select items"
             searchPlaceholder="Search items..."
             loadingText={loading ? 'Loading items...' : 'No items available'}
+          />
+          <AddRawMaterialButton
+            onAdded={handleRawMaterialAdded}
+            onError={setError}
+            disabled={submitting}
           />
         </div>
 
