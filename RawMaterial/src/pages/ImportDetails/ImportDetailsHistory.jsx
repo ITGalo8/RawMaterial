@@ -10,13 +10,12 @@ import {
   Pencil,
   RefreshCw,
 } from "lucide-react";
-import Api from "../../auth/Api";
 import { ImportDocumentCards } from "../LineWorker/StoreKeeper/PoStockReceiving/ImportDocumentsPanel";
-import { documentRows, readInvoiceRows, splitQuantities } from "./invoices";
+import InvoiceTable from "./InvoiceTable";
+import { fetchImportRecords, fetchPoItems } from "./importDetailsApi";
+import { documentRows } from "./invoices";
+import { invoiceLines } from "./poInvoices";
 import { formatInr, formatInrShort } from "./amount";
-
-// Lists the import details records (one per bill of entry) of one PO
-const historyUrl = (poId) => `/v2/purchase/purchase-orders/${poId}/import-details`;
 
 // Document fields, grouped as in the API guide (names spelled exactly as the API sends them)
 const DOC_SECTIONS = [
@@ -103,12 +102,6 @@ const formatValue = (v, kind) => {
   return isBlank(v) ? "—" : String(v);
 };
 
-// Accepts a bare array, { data: [...] }, or { data: { rows | items | importDetails: [...] } }
-const toList = (payload) => {
-  const candidates = [payload, payload?.data, payload?.data?.rows, payload?.data?.items, payload?.data?.importDetails];
-  return candidates.find(Array.isArray) || [];
-};
-
 // Table columns, one row per bill of entry: [header, render(record), extra cell class]
 const isThirdPartyRecord = (record) => THIRD_PARTY_DOC_KEYS.some((k) => record[k]);
 // Every document the record can have (one per commercial invoice)
@@ -116,14 +109,11 @@ const recordDocs = (record) =>
   DOC_SECTIONS.filter((s) => !s.thirdPartyOnly || isThirdPartyRecord(record)).flatMap((s) => documentRows(s.docs, record));
 const recordContainers = (record) => (Array.isArray(record.container_details) ? record.container_details : []);
 
-// One line per quantity of each commercial invoice, so number, date, quantity and unit are on the same line.
-// The number and date are only on the invoice's first line.
-const InvoiceLines = ({ record, render, everyLine }) =>
-  readInvoiceRows(record).flatMap((row, i) =>
-    splitQuantities(row).map((pair, j) => (
-      <div key={`${i}_${j}`}>{j && !everyLine ? "\u00a0" : render({ ...row, ...pair })}</div>
-    )),
-  );
+// One line per invoice row, so number, date, quantity and unit are on the same line
+const InvoiceLines = ({ record, render }) => {
+  const lines = invoiceLines(record);
+  return lines.length ? lines.map((line, i) => <div key={i}>{render(line)}</div>) : "—";
+};
 
 const COLUMNS = [
   ["BOE No", (r) => <span className="font-bold text-ink-950">{formatValue(r.boe_no)}</span>],
@@ -135,8 +125,8 @@ const COLUMNS = [
   ],
   ["Commercial Invoice No", (r) => <InvoiceLines record={r} render={(i) => formatValue(i.no)} />],
   ["Invoice Date", (r) => <InvoiceLines record={r} render={(i) => formatDate(i.date)} />],
-  ["Quantity", (r) => <InvoiceLines record={r} everyLine render={(i) => formatValue(i.quantity)} />, "text-right tabular-nums"],
-  ["Unit", (r) => <InvoiceLines record={r} everyLine render={(i) => formatValue(i.unit)} />],
+  ["Quantity", (r) => <InvoiceLines record={r} render={(i) => formatValue(i.quantity)} />, "text-right tabular-nums"],
+  ["Unit", (r) => <InvoiceLines record={r} render={(i) => formatValue(i.unit)} />],
   ["HBL No", (r) => formatValue(r.hbl_no)],
   ["HBL Date", (r) => formatDate(r.hbl_date)],
   ["MBL No", (r) => formatValue(r.mbl_no)],
@@ -161,11 +151,10 @@ const COLUMNS = [
 const TOTAL_COLUMNS = COLUMNS.length + 3;
 
 // ---------- One bill of entry: a table row, plus a details row when opened ----------
-const RecordRow = ({ record, index, expanded, onToggle, onUpdate, detailWidth }) => {
+const RecordRow = ({ record, index, items, expanded, onToggle, onUpdate, detailWidth }) => {
   const containers = recordContainers(record);
   const docs = recordDocs(record);
   const docCount = docs.filter((d) => d.path).length;
-  const invoices = readInvoiceRows(record);
   const rowBg = expanded ? "bg-brand-50" : "bg-white group-hover:bg-ink-50";
 
   return (
@@ -181,8 +170,8 @@ const RecordRow = ({ record, index, expanded, onToggle, onUpdate, detailWidth })
             }}
             className="rounded p-1 text-ink-500 hover:bg-ink-200 hover:text-ink-900"
             aria-expanded={expanded}
-            aria-label={expanded ? "Hide details" : "Show containers and documents"}
-            title={expanded ? "Hide details" : "Show containers and documents"}
+            aria-label={expanded ? "Hide details" : "Show invoices, containers and documents"}
+            title={expanded ? "Hide details" : "Show invoices, containers and documents"}
           >
             <ChevronDown className={`h-4 w-4 transition-transform ${expanded ? "rotate-180" : ""}`} />
           </button>
@@ -219,27 +208,14 @@ const RecordRow = ({ record, index, expanded, onToggle, onUpdate, detailWidth })
               className="sticky left-0 box-border space-y-4 px-4 py-4"
               style={detailWidth ? { width: detailWidth } : undefined}
             >
-              <div className="grid gap-4 lg:grid-cols-3">
-                {/* Commodity description */}
+              <div className="space-y-4">
                 <div className="rounded-lg border border-ink-200 bg-white p-3">
-                  <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-ink-500">Commodity Description</p>
-                  {/* With several invoices, each description is under its own invoice number */}
-                  <div className="max-h-96 space-y-3 overflow-y-auto">
-                    {invoices.map((invoice, i) => (
-                      <div key={i}>
-                        {invoices.length > 1 && (
-                          <p className="break-all text-sm font-bold text-ink-950">Invoice {invoice.no}</p>
-                        )}
-                        <p className="whitespace-pre-line break-words text-sm text-ink-900">
-                          {formatValue(invoice.description)}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-500">Commercial Invoices</p>
+                  <InvoiceTable record={record} items={items} formatDate={formatDate} />
                 </div>
 
                 {/* Containers */}
-                <div className="rounded-lg border border-ink-200 bg-white p-3 lg:col-span-2">
+                <div className="rounded-lg border border-ink-200 bg-white p-3">
                   <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-500">
                     Containers ({containers.length})
                   </p>
@@ -319,6 +295,7 @@ const ImportDetailsHistory = () => {
   const poNumber = state?.poNumber;
 
   const [records, setRecords] = useState([]);
+  const [items, setItems] = useState([]); // the PO's items, for the item names of the invoices
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [expanded, setExpanded] = useState({}); // record id -> open
@@ -342,10 +319,8 @@ const ImportDetailsHistory = () => {
       setLoading(true);
       setError("");
       try {
-        const res = await Api.get(historyUrl(poId));
-        if (cancelled) return;
-        const list = toList(res?.data).filter((r) => r?.id != null);
-        setRecords(list);
+        const list = await fetchImportRecords(poId);
+        if (!cancelled) setRecords(list);
       } catch (err) {
         console.error("Error fetching import details history:", err);
         if (!cancelled) setError(err?.response?.data?.message || "Failed to load import details history");
@@ -354,6 +329,10 @@ const ImportDetailsHistory = () => {
       }
     };
     load();
+    // Only the item names need this: the history still shows when it fails
+    fetchPoItems(poId)
+      .then((list) => !cancelled && setItems(list))
+      .catch((err) => console.error("Error fetching PO items:", err));
     return () => {
       cancelled = true;
     };
@@ -456,6 +435,7 @@ const ImportDetailsHistory = () => {
                       key={record.id}
                       record={record}
                       index={index}
+                      items={items}
                       expanded={!!expanded[record.id]}
                       onToggle={() => setExpanded((prev) => ({ ...prev, [record.id]: !prev[record.id] }))}
                       onUpdate={() => openUpdate(record)}
@@ -466,7 +446,7 @@ const ImportDetailsHistory = () => {
               </table>
             </div>
             <p className="border-t border-ink-100 px-4 py-2 text-xs text-ink-500">
-              Click a row to see its containers and documents · <span className="font-semibold">Update Details</span> is
+              Click a row to see its invoices, containers and documents · <span className="font-semibold">Update Details</span> is
               at the end of every row · scroll sideways for more columns
             </p>
           </div>
