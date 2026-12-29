@@ -28,17 +28,29 @@ const emptyRow = () => ({
   ...Object.fromEntries(ITEM_FIELDS.map(([name]) => [name, ''])),
 })
 
-// One item in the API format: quantity as a whole number, other values as strings,
-// empty optional fields left out.
+// Empty values are left out of the request (undefined), so the API reports them as missing
+const toNumber = (value) => (String(value ?? '').trim() === '' ? undefined : Number(value))
+
+// One item in the API format: quantity as a number, other values as strings,
+// empty fields left out.
 const toPayloadItem = (itemId, row) => {
-  const out = { item_Id: itemId, quantity: Number(row.quantity) }
+  const out = { item_Id: itemId, quantity: toNumber(row.quantity) }
   ITEM_FIELDS.forEach(([name]) => {
     const value = String(row[name] ?? '').trim()
     if (value !== '') out[name] = value
   })
-  out.material = String(row.material ?? '').trim()
-  out.item_type = String(row.item_type ?? '').trim()
+  out.item_type = String(row.item_type ?? '').trim() || undefined
   return out
+}
+
+// Readable text of any error: the API's message with its details, or the error's own message
+const errorText = (requestError, fallback) => {
+  const data = requestError?.response?.data
+  const main = data?.message || requestError?.message || fallback
+  const details = (Array.isArray(data?.errors) ? data.errors : [])
+    .map((detail) => (typeof detail === 'string' ? detail : detail?.message))
+    .filter((detail) => detail && detail !== main)
+  return [main, ...details].join('\n')
 }
 
 const MegaProjectStructure = () => {
@@ -57,6 +69,12 @@ const MegaProjectStructure = () => {
   const [error, setError] = useState('')
   const [megaProjectError, setMegaProjectError] = useState('')
   const [message, setMessage] = useState('')
+
+  // Every issue shows in an alert, and stays on the page after it is closed
+  const showError = (text) => {
+    setError(text)
+    if (text) window.alert(text)
+  }
 
   const handleItemsChange = (selectedValues) => {
     // Keep values already typed for items that stay selected
@@ -102,24 +120,15 @@ const MegaProjectStructure = () => {
     setError('')
     setMessage('')
 
-    if (!selectedMegaProjectId || !tableConfigName || selectedItemIds.length === 0) {
-      setError('Mega project, table config name and at least one item are required')
-      return
-    }
-
-    if (selectedItemIds.length > MAX_ITEMS_PER_REQUEST) {
-      setError(`Select at most ${MAX_ITEMS_PER_REQUEST} items per request`)
-      return
-    }
-
-    const payload = {
-      mega_project_id: selectedMegaProjectId,
-      table_config_name: tableConfigName,
-      items: selectedItemIds.map((itemId) => toPayloadItem(itemId, rows[itemId] || emptyRow())),
-    }
-
+    // No checks here: the API validates, and its message is shown in an alert
     setSubmitting(true)
     try {
+      const payload = {
+        mega_project_id: selectedMegaProjectId || undefined,
+        table_config_name: tableConfigName || undefined,
+        table_config_quantity: toNumber(tableConfigQuantity),
+        items: selectedItemIds.map((itemId) => toPayloadItem(itemId, rows[itemId] || emptyRow())),
+      }
       const response = await Api.post('/v2/mega-project/structure-item/create', payload)
       setMessage(response.data?.message || 'Mega project structure added successfully')
       // Clear the form for the next entry
@@ -129,68 +138,46 @@ const MegaProjectStructure = () => {
       setRows({})
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (requestError) {
-      setError(
-        requestError.response?.data?.message ||
-          requestError.message ||
-          'Failed to add mega project structure'
-      )
+      showError(errorText(requestError, 'Failed to add mega project structure'))
     } finally {
       setSubmitting(false)
     }
   }
 
   useEffect(() => {
-    const fetchItems = async () => {
-      try {
-        setItems(await fetchItemList())
-      } catch (requestError) {
-        setError(
-          requestError.response?.data?.message ||
-            requestError.message ||
-            'Failed to load items'
-        )
-      } finally {
-        setLoading(false)
-      }
+    let active = true
+    // Loads one list; resolves to its error text, or '' when it loaded
+    const load = (request, setList, setListError, setListLoading, label) =>
+      request()
+        .then((list) => {
+          setList(list)
+          return ''
+        })
+        .catch((requestError) => {
+          const text = errorText(requestError, 'Please try again')
+          setListError(text)
+          return `${label} could not be loaded: ${text}`
+        })
+        .finally(() => setListLoading(false))
+
+    Promise.all([
+      load(fetchItemList, setItems, setError, setLoading, 'Items'),
+      load(fetchAllMegaProjects, setMegaProjects, setMegaProjectError, setLoadingMegaProjects, 'Mega projects'),
+      load(fetchTableConfigurations, setTableConfigs, setTableConfigError, setLoadingTableConfigs, 'Table configurations'),
+    ]).then((texts) => {
+      // One alert for all of them
+      const failed = texts.filter(Boolean)
+      if (active && failed.length) window.alert(failed.join('\n'))
+    })
+
+    return () => {
+      active = false
     }
-
-    fetchItems()
-  }, [])
-
-  useEffect(() => {
-    const fetchMegaProjects = async () => {
-      try {
-        setMegaProjects(await fetchAllMegaProjects())
-      } catch (requestError) {
-        setMegaProjectError(
-          requestError.response?.data?.message ||
-            requestError.message ||
-            'Failed to load mega projects'
-        )
-      } finally {
-        setLoadingMegaProjects(false)
-      }
-    }
-
-    fetchMegaProjects()
-  }, [])
-
-  useEffect(() => {
-    fetchTableConfigurations()
-      .then(setTableConfigs)
-      .catch((requestError) =>
-        setTableConfigError(
-          requestError.response?.data?.message ||
-            requestError.message ||
-            'Failed to load table configurations'
-        )
-      )
-      .finally(() => setLoadingTableConfigs(false))
   }, [])
 
   return (
     <div className="p-6 max-w-6xl mx-auto">
-      <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <form noValidate onSubmit={handleSubmit} className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {hasDraft && (
           <div className="flex justify-end md:col-span-2">
             <ClearDraftButton hasDraft={hasDraft} onClear={clearDraft} disabled={submitting} />
@@ -238,6 +225,27 @@ const MegaProjectStructure = () => {
           )}
         </div>
 
+        {tableConfigName && (
+          <div>
+            <label htmlFor="table_config_quantity" className="block text-sm font-medium text-ink-700 mb-1">
+              Table Config Quantity <span className="text-red-600">*</span>
+              <span className="ml-1 font-normal text-ink-500">({tableConfigName})</span>
+            </label>
+            <input
+              id="table_config_quantity"
+              type="number"
+              min="1"
+              step="1"
+              inputMode="numeric"
+              placeholder="Enter quantity"
+              value={tableConfigQuantity}
+              onChange={(event) => setTableConfigQuantity(event.target.value)}
+              className="input w-full"
+              disabled={submitting}
+            />
+          </div>
+        )}
+
         <div className="md:col-span-2">
           <MultiSelect
             lists={items}
@@ -251,7 +259,7 @@ const MegaProjectStructure = () => {
           />
           <AddRawMaterialButton
             onAdded={handleRawMaterialAdded}
-            onError={setError}
+            onError={showError}
             disabled={submitting}
           />
         </div>
@@ -281,23 +289,7 @@ const MegaProjectStructure = () => {
                     onChange={(event) => handleRowChange(itemId, 'quantity', event.target.value)}
                     className="input w-full"
                     min="0"
-                    step="1"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor={fieldId('material')} className="block text-xs font-medium text-ink-700 mb-1">
-                    Material <span className="text-red-600">*</span>
-                  </label>
-                  <input
-                    id={fieldId('material')}
-                    type="text"
-                    value={row.material}
-                    onChange={(event) => handleRowChange(itemId, 'material', event.target.value)}
-                    className="input w-full"
-                    placeholder="e.g. Galvalume"
-                    required
+                    step="any"
                   />
                 </div>
 
@@ -312,7 +304,6 @@ const MegaProjectStructure = () => {
                     onChange={(event) => handleRowChange(itemId, 'item_type', event.target.value)}
                     className="input w-full"
                     placeholder="e.g. mechanical"
-                    required
                   />
                 </div>
 
@@ -338,7 +329,7 @@ const MegaProjectStructure = () => {
         })}
 
         {error && (
-          <p role="alert" className="text-sm text-red-600 md:col-span-2">
+          <p role="alert" className="whitespace-pre-line text-sm text-red-600 md:col-span-2">
             {error}
           </p>
         )}
