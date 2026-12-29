@@ -29,7 +29,6 @@ import {
   invoicesForUpdate,
   invoicesFromDraft,
   invoicesToDraft,
-  newInvoiceRow,
   recordToInvoiceRows,
   splitInvoiceErrors,
   validateInvoices,
@@ -424,8 +423,6 @@ const ImportDetailsForm = ({ poId }) => {
   const containersRef = useRef(containers); // latest rows, like valuesRef
   containersRef.current = containers;
   const [invoices, setInvoices] = useState([]); // rows of ./poInvoices
-  const invoicesRef = useRef(invoices); // latest rows, like valuesRef
-  invoicesRef.current = invoices;
   const [invoiceErrors, setInvoiceErrors] = useState({}); // row key -> { field: message }
   const [poItems, setPoItems] = useState([]);
   const [poItemsLoading, setPoItemsLoading] = useState(true);
@@ -550,27 +547,10 @@ const ImportDetailsForm = ({ poId }) => {
       ),
     );
 
-    // Invoices: only those not in the form yet are added; rows already there are never changed or removed
-    const sameNo = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
-    // A new row with at most a number typed gives way to the PDF's rows
-    const isBare = (r) =>
-      !r.id && !r.item_id && !r.commercial_invoice_date && !r.quantity.trim() && !r.unit.trim() && !r.commodity_description.trim();
-    const replaced = (r) =>
-      isBare(r) &&
-      (!r.commercial_invoice_no.trim() || result.invoices.some((p) => sameNo(p.commercial_invoice_no, r.commercial_invoice_no)));
-    const keptRows = invoicesRef.current.filter((r) => !replaced(r));
-    const inForm = (row) => keptRows.some((r) => sameNo(r.commercial_invoice_no, row.commercial_invoice_no));
-    const newInvoices = result.invoices.filter((row) => !inForm(row));
-    const keptInvoices = result.invoices.length - newInvoices.length;
-    if (newInvoices.length) setInvoices([...keptRows, ...newInvoices.map((row) => newInvoiceRow(row))]);
-
     const missing = Object.keys(result.values).filter((key) => result.values[key] === "");
     setNotice(
       [
-        `Details filled from the Out of Charge Copy (BOE ${result.values.boe_no}). Check them before saving.`,
-        newInvoices.length && `${newInvoices.length} invoice row(s) added; select the item of each one.`,
-        keptInvoices && `${keptInvoices} invoice row(s) of the PDF were not added because their invoice number is already in the form.`,
-        !result.invoices.length && "No invoices found in the PDF.",
+        `Details filled from the Out of Charge Copy (BOE ${result.values.boe_no}). Check them before saving, and enter the commercial invoices yourself.`,
         fillContainers && `${pdfContainers.length} container number(s) filled; enter their seal numbers.`,
         !result.containers.length && "No container numbers found in the PDF.",
         result.containers.length > MAX_CONTAINERS &&
@@ -1263,7 +1243,7 @@ const ImportDetailsForm = ({ poId }) => {
               <h3 className="card-title">Documents</h3>
               <p className="text-xs text-ink-500">
                 PDF or image, up to {MAX_FILE_MB} MB each. Each file uploads as soon as you pick it. The Out of Charge
-                Copy PDF also fills the details above, and the E-Way Bill fills the E-Way Bill No.
+                Copy PDF also fills the details above (not the commercial invoices), and the E-Way Bill fills the E-Way Bill No.
               </p>
             </div>
             <div className="card-body space-y-5">

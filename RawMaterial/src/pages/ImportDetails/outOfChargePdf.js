@@ -1,4 +1,5 @@
 // Reads the import details fields from an Out of Charge Copy (the ICEGATE Bill of Entry PDF), in the browser.
+// The commercial invoices are not read: the user enters them.
 // The PDF is a set of tables whose text order is scrambled, so every value is found by its position:
 // it belongs to the nearest column header above it.
 import { loadPdfjs } from "../../utils/documentNumberMatch";
@@ -20,12 +21,6 @@ const toIsoDate = (text) => {
 const toAmount = (text) => {
   const plain = String(text || "").replace(/,/g, "");
   return /^\d+(\.\d+)?$/.test(plain) ? String(Math.round(Number(plain) * 100) / 100) : "";
-};
-
-// "5000.000000" -> "5000", "12.500000" -> "12.5" ("" when it is not a number)
-const toQuantity = (text) => {
-  const plain = String(text || "").replace(/,/g, "");
-  return /^\d+(\.\d+)?$/.test(plain) ? String(Number(plain)) : "";
 };
 
 // pdf.js may return neighbouring cells as one item: cut it up, estimating each part's x position
@@ -58,7 +53,7 @@ const toPage = (textItems) => {
 };
 
 // The table under the header row that contains `header`, down to the `end` label.
-// column(regex) -> that column's header; cell(regex) -> the words nearest to that header, top to bottom.
+// cell(regex) -> the words nearest to that header, top to bottom.
 const findTable = (page, header, end) => {
   const top = page.headers.find((h) => header.test(h.text));
   if (!top) return null;
@@ -70,7 +65,6 @@ const findTable = (page, header, end) => {
   const nearest = (w) => columns.reduce((a, b) => (Math.abs(b.mid - w.mid) < Math.abs(a.mid - w.mid) ? b : a));
   return {
     words,
-    column: (regex) => columns.find((c) => regex.test(c.text)),
     cell: (regex) => words.filter((w) => regex.test(nearest(w).text)),
   };
 };
@@ -93,18 +87,6 @@ const readManifest = (page) => {
   };
 };
 
-// Serial number, invoice number and date of an invoice page ("" on other pages)
-const readInvoice = (page) => {
-  // The invoice row ends at the buyer; a continuation page of a long invoice goes straight to the items ("1.S NO.")
-  const table = findTable(page, /^2\.\s?INVOICE NO\. & DT/, /^1\.\s?(BUYER|S NO)/);
-  const words = table?.cell(/^2\.\s?INVOICE NO/) || [];
-  return {
-    serial: table?.cell(/^1\.\s?S\.?\s?NO/).find((w) => /^\d+$/.test(w.text))?.text || "",
-    no: joinWrapped(words.filter((w) => !toIsoDate(w.text))),
-    date: words.map((w) => toIsoDate(w.text)).find(Boolean) || "",
-  };
-};
-
 const readDuties = (page) => {
   const table = findTable(page, /^18\.\s?TOT\.\s?ASS/, /^9\.\s?SG/);
   if (!table) return {};
@@ -118,65 +100,6 @@ const readDuties = (page) => {
   };
 };
 
-// Item rows of every invoice page, each with the invoice serial number of its page. Text above a page's first item continues the previous item.
-const readItems = (pages) => {
-  const items = [];
-  let invoice = "";
-  pages.forEach((page) => {
-    invoice = readInvoice(page).serial || invoice;
-    const table = findTable(page, /^5\.\s?QUANTITY/, /^GLOSSARY/);
-    const cth = table?.column(/^2\.\s?CTH/);
-    const price = table?.column(/^4\.\s?UNIT PRICE/);
-    if (!cth || !price) return;
-    const tariffs = table.cell(/^2\.\s?CTH/).filter((w) => w.x0 < cth.x1 && /^\d{6,8}$/.test(w.text));
-    const quantities = table.cell(/^5\.\s?QUANTITY/);
-    const units = table.cell(/^6\.\s?UQC/);
-    const onRow = (words, y) => words.find((w) => Math.abs(w.y - y) < 2)?.text || "";
-    const before = items.length;
-    tariffs.forEach((t) =>
-      items.push({ invoice, quantity: toQuantity(onRow(quantities, t.y)), unit: onRow(units, t.y), description: [] }),
-    );
-    // Descriptions are left aligned, so they are taken by the column's edges instead of the nearest header
-    table.words
-      .filter((w) => w.x0 > cth.x1 + 5 && w.x0 < price.x0 - 25)
-      .forEach((w) => {
-        const row = tariffs.filter((t) => t.y > w.y - 2).length - 1;
-        items[before + row]?.description.push(w.text);
-      });
-  });
-  return items.map((i) => ({ ...i, description: i.description.join(" ") }));
-};
-
-// "INVOICE DETAILS - SUMMARY" of page 1: serial number -> invoice number
-const readInvoiceSummary = (page) => {
-  const table = findTable(page, /^2\.\s?INVOICE NO$/, /^OOC NO/);
-  const serials = table?.cell(/^1\.\s?S\.?\s?NO/).filter((w) => /^\d+$/.test(w.text)) || [];
-  const numbers = table?.cell(/^2\.\s?INVOICE NO$/) || [];
-  return new Map(
-    serials.map((s, i) => {
-      const next = serials[i + 1];
-      // A long number wraps: its lines are between this serial number and the next one
-      return [s.text, joinWrapped(numbers.filter((w) => w.y < s.y + 2 && (!next || w.y > next.y + 2)))];
-    }),
-  );
-};
-
-// Invoices -> [{ serial, no, date }]. The numbers come from the summary on page 1. The invoice pages give the dates,
-// and any invoice the summary has no room for (it is not always the full list).
-const readInvoices = (pages) => {
-  const invoices = new Map();
-  readInvoiceSummary(pages[0]).forEach((no, serial) => no && invoices.set(serial, { serial, no, date: "" }));
-  pages.forEach((page) => {
-    const { serial, no, date } = readInvoice(page);
-    if (!serial || !no) return;
-    const known = invoices.get(serial);
-    if (!known) invoices.set(serial, { serial, no, date });
-    // Same invoice: add its date, and its full number when the summary cut it short
-    else if (!known.date) invoices.set(serial, { serial, no: no.startsWith(known.no) ? no : known.no, date });
-  });
-  return [...invoices.values()];
-};
-
 // Container numbers of "PART - IV - ADDITIONAL DETAILS" (page 4). A long list runs on to the next Part IV
 // pages, so every Part IV page is read. A container number is 4 letters and 7 digits.
 const readContainers = (pages) => [
@@ -188,7 +111,7 @@ const readContainers = (pages) => [
   ),
 ];
 
-// Pages of pdf.js text items -> { values: form field -> text, invoices: [po_invoices row fields as text, one row per item], containers: [container no], warnings }, or null when it is not a Bill of Entry
+// Pages of pdf.js text items -> { values: form field -> text, containers: [container no], warnings }, or null when it is not a Bill of Entry
 export const parseOutOfCharge = (pagesOfItems) => {
   const pages = pagesOfItems.map(toPage);
   const entry = pages[0] && findTable(pages[0], /^BE No$/, /^IEC\/Br/);
@@ -196,34 +119,6 @@ export const parseOutOfCharge = (pagesOfItems) => {
   if (!/^\d+$/.test(boeNo)) return null;
 
   const warnings = [];
-  const invoices = readInvoices(pages);
-  const items = readItems(pages);
-  const toRow = ({ no, date }, item) => {
-    let quantity = item?.quantity || "";
-    const name = no ? `Invoice ${no}` : "An item without an invoice number";
-    if (!quantity) warnings.push(`${name}: a quantity could not be read; enter it yourself.`);
-    // The API takes up to 3 decimal places
-    else if (/\.\d{4,}$/.test(quantity)) {
-      warnings.push(`${name}: quantity ${quantity} has more than 3 decimals; enter it yourself.`);
-      quantity = "";
-    }
-    return {
-      commercial_invoice_no: no,
-      commercial_invoice_date: date,
-      commodity_description: item?.description || "",
-      quantity,
-      unit: item?.unit || "",
-    };
-  };
-  // One row per item; an invoice whose items could not be read still gets a row
-  const invoiceRows = invoices.flatMap((invoice) => {
-    const own = items.filter((item) => item.invoice === invoice.serial);
-    return own.length ? own.map((item) => toRow(invoice, item)) : [toRow(invoice)];
-  });
-  items
-    .filter((item) => !invoices.some((invoice) => invoice.serial === item.invoice))
-    .forEach((item) => invoiceRows.push(toRow({ no: "", date: "" }, item)));
-
   const containers = readContainers(pages);
   // The page header gives the number of containers: use it to check that none was missed
   const declared = findTable(pages[0], /^CONT$/, /^PKG$/)?.cell(/^CONT$/)[0]?.text || "";
@@ -247,7 +142,6 @@ export const parseOutOfCharge = (pagesOfItems) => {
   };
   return {
     values,
-    invoices: invoiceRows,
     containers,
     warnings,
   };

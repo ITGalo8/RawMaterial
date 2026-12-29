@@ -132,7 +132,7 @@ export const nestedMenus = [
     key: "mega-project",
     label: "Mega Project",
     icon: MdConstruction,
-    roles: ["Purchase"],
+    roles: ["Purchase", "Production"],
     items: [
       { path: "mms-table-configuration", label: "MMS Table Configuration" },
       { path: "pv-module-list", label: "PV Module List" },
