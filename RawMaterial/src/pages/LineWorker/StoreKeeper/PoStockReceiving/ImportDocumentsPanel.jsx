@@ -13,7 +13,9 @@ import {
   Ship,
 } from "lucide-react";
 import { toFileUrl } from "../../../Contractor/helpers";
-import { documentRows, readInvoiceRows } from "../../../ImportDetails/invoices";
+import InvoiceTable from "../../../ImportDetails/InvoiceTable";
+import { documentRows } from "../../../ImportDetails/invoices";
+import { invoiceLines } from "../../../ImportDetails/poInvoices";
 import { printDocument } from "./printDocument";
 
 // Document fields of a PO's import details, grouped as in the import details API guide.
@@ -234,10 +236,12 @@ export const ImportDocumentCards = ({ record }) => {
 };
 
 // ---------- One bill of entry ----------
-const BoeBlock = ({ record, index, open, onToggle }) => {
+const BoeBlock = ({ record, items, index, open, onToggle }) => {
   const { isThirdParty, total, uploaded, containers } = recordInfo(record);
   const pct = total ? Math.round((uploaded / total) * 100) : 0;
   const complete = uploaded === total;
+  const invoices = invoiceLines(record);
+  const unique = (list) => [...new Set(list)].filter(Boolean).join(", ") || "—";
 
   return (
     <section className="overflow-hidden rounded-xl border border-ink-200 bg-white">
@@ -297,11 +301,11 @@ const BoeBlock = ({ record, index, open, onToggle }) => {
             <Fact label="BOE Date" value={formatDate(record.boe_date)} />
             <Fact
               label="Commercial Invoice"
-              value={record.commercial_invoice_no || "—"}
+              value={unique(invoices.map((row) => row.no))}
             />
             <Fact
               label="Invoice Date"
-              value={[...new Set(readInvoiceRows(record).map((row) => formatDate(row.date)))].join(", ")}
+              value={unique(invoices.map((row) => row.date && formatDate(row.date)))}
             />
             <Fact
               label="Containers"
@@ -313,6 +317,19 @@ const BoeBlock = ({ record, index, open, onToggle }) => {
             />
           </div>
 
+          {invoices.length > 0 && (
+            <div className="rounded-xl border border-ink-200 bg-white p-3">
+              <p className="mb-2 text-xs font-bold uppercase tracking-wider text-ink-700">
+                Commercial Invoices
+              </p>
+              <InvoiceTable
+                record={record}
+                items={items}
+                formatDate={formatDate}
+              />
+            </div>
+          )}
+
           {/* Documents, one card per group */}
           <ImportDocumentCards record={record} />
         </div>
@@ -323,8 +340,9 @@ const BoeBlock = ({ record, index, open, onToggle }) => {
 
 // Read-only import documents of the bill of entry (BOE) the user typed on the receiving page.
 // record: the PO's importDetails entry whose boe_no matches the typed BOE (null when none matches)
+// items:  the PO's items, for the item names of the invoices
 // boeNo:  the typed BOE number ("" when nothing is typed yet)
-const ImportDocumentsPanel = ({ record, boeNo }) => {
+const ImportDocumentsPanel = ({ record, boeNo, items }) => {
   const [open, setOpen] = useState(true);
   const info = record ? recordInfo(record) : null;
 
@@ -359,6 +377,7 @@ const ImportDocumentsPanel = ({ record, boeNo }) => {
         {record ? (
           <BoeBlock
             record={record}
+            items={items}
             index={0}
             open={open}
             onToggle={() => setOpen((o) => !o)}

@@ -449,7 +449,7 @@ const AppRoutes = () => {
         <Route
           path="create-mega-project"
           element={
-            <ProtectedRoute allowedRoles={["Purchase"]}>
+            <ProtectedRoute allowedRoles={["Purchase", "Production"]}>
               <MegaProjectCreate />
             </ProtectedRoute>
           }
@@ -458,7 +458,7 @@ const AppRoutes = () => {
         <Route
           path="pv-module-list"
           element={
-            <ProtectedRoute allowedRoles={["Purchase"]}>
+            <ProtectedRoute allowedRoles={["Purchase", "Production"]}>
               <ModuleList />
             </ProtectedRoute>
           }
@@ -467,7 +467,7 @@ const AppRoutes = () => {
         <Route
           path="mms-table-configuration"
           element={
-            <ProtectedRoute allowedRoles={["Purchase"]}>
+            <ProtectedRoute allowedRoles={["Purchase", "Production"]}>
               <MmsTableConfiguration />
             </ProtectedRoute>
           }
@@ -476,7 +476,7 @@ const AppRoutes = () => {
         <Route
           path="mega-project-structure"
           element={
-            <ProtectedRoute allowedRoles={["Purchase"]}>
+            <ProtectedRoute allowedRoles={["Purchase", "Production"]}>
               <MegaProjectStructure />
             </ProtectedRoute>
           }
@@ -485,7 +485,7 @@ const AppRoutes = () => {
         <Route
           path="module-mounting-structure"
           element={
-            <ProtectedRoute allowedRoles={["Purchase"]}>
+            <ProtectedRoute allowedRoles={["Purchase", "Production"]}>
               <ModuleMountingStructure />
             </ProtectedRoute>
           }
@@ -494,7 +494,7 @@ const AppRoutes = () => {
         <Route
           path="common-item"
           element={
-            <ProtectedRoute allowedRoles={["Purchase"]}>
+            <ProtectedRoute allowedRoles={["Purchase", "Production"]}>
               <CommonItem />
             </ProtectedRoute>
           }
@@ -503,7 +503,7 @@ const AppRoutes = () => {
         <Route
           path="mega-project-history"
           element={
-            <ProtectedRoute allowedRoles={["Purchase"]}>
+            <ProtectedRoute allowedRoles={["Purchase", "Production"]}>
               <MegaProjectHistory />
             </ProtectedRoute>
           }

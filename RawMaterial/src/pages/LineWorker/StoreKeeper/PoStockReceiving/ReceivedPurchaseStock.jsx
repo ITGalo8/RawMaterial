@@ -1012,7 +1012,7 @@ const ReceivedPurchaseStock = () => {
             </div>
 
             {/* Import PO: its import details documents (read-only) */}
-            {isImportPo && <ImportDocumentsPanel record={matchedBoeRecord} boeNo={boeNo.trim()} />}
+            {isImportPo && <ImportDocumentsPanel record={matchedBoeRecord} boeNo={boeNo.trim()} items={poData?.items} />}
 
             {/* Items */}
             <div className="card overflow-hidden">

@@ -1,3 +1,4 @@
+// OLD RECORDS ONLY: new records keep their invoices in po_invoices (see ./poInvoices).
 // A bill of entry can have several commercial invoices, each with its own date, quantity, unit, file and description.
 // The API has one field for each of these. With one invoice each field is the plain value; several are kept as:
 //   commercial_invoice_no    "INV-1, INV-2"
@@ -113,10 +114,23 @@ export const writeInvoiceRows = (rows) => {
   };
 };
 
+// "/a.pdf, /b.jpg" (old records with one file per invoice) -> each path; a single path stays whole
+export const splitDocPaths = (v) =>
+  text(v)
+    .split(/,\s*(?=\/|https?:)/)
+    .map((path) => path.replace(/^[,\s]+|[,\s]+$/g, ""))
+    .filter(Boolean);
+
 // Document list of a record: [key, label] pairs -> [{ key, label, path }], with one line per commercial invoice
 export const documentRows = (docs, record) =>
   docs.flatMap(([key, label]) => {
     if (key !== "commercial_invoice_doc") return [{ key, label, path: record[key] }];
+    // With po_invoices there is one file per bill of entry (several only when an old record already had them)
+    if (record.po_invoices?.length) {
+      const paths = splitDocPaths(record[key]);
+      if (paths.length < 2) return [{ key, label, path: paths[0] }];
+      return paths.map((path, i) => ({ key: `${key}_${i}`, label: `${label} ${i + 1}`, path }));
+    }
     const rows = readInvoiceRows(record);
     return rows.map((row, i) => ({
       key: `${key}_${i}`,
