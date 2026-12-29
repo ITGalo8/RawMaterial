@@ -39,6 +39,9 @@ class ErrorBoundary extends Component {
               ? "Please reload to get the latest version of the app."
               : "The rest of the app still works. Try reloading, or go to another page from the menu."}
           </p>
+          {!isChunkError && error?.message && (
+            <p className="mt-3 break-words rounded-lg bg-red-50 p-2 text-xs text-red-700">Reason: {String(error.message).slice(0, 300)}</p>
+          )}
           <button
             type="button"
             onClick={() => window.location.reload()}

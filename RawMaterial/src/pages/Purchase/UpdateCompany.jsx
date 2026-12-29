@@ -14,6 +14,8 @@ const UpdateCompany = () => {
       try {
         const res = await Api.get("/purchase/companies");
         setCompanies(res.data.data || []);
+      } catch (err) {
+        alert(err.response?.data?.message || "Companies could not be loaded. Please reload the page.");
       } finally {
         setLoading(false);
       }
@@ -31,6 +33,11 @@ const UpdateCompany = () => {
     try {
       const res = await Api.get(`/purchase/companies/${id}`);
       setCompanyDetails(res.data.data);
+    } catch (err) {
+      // Do not leave the previous company's details on screen: saving would write them to this company
+      setSelectedCompany("");
+      setCompanyDetails(null);
+      alert(err.response?.data?.message || "Company details could not be loaded. Please select it again.");
     } finally {
       setDetailsLoading(false);
     }

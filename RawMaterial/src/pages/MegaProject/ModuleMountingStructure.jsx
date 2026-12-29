@@ -5,7 +5,7 @@ import ClearDraftButton from './ClearDraftButton'
 import MultiSelect from '../../components/dropdown/MultiSelect'
 import SearchableSelect from '../../components/dropdown/SearchableSelect'
 import AddRawMaterialButton from './AddRawMaterialButton'
-import { fetchAllMegaProjects, fetchItemList, fetchTableConfigurations } from './megaProjectApi'
+import { errorText, fetchAllMegaProjects, fetchItemList, fetchTableConfigurations, toText } from './megaProjectApi'
 
 // Optional per-item fields: [name, label, input type]
 const OPTIONAL_FIELDS = [
@@ -110,7 +110,7 @@ const ModuleMountingStructure = () => {
     setSubmitting(true)
     try {
       const response = await Api.post('/v2/mega-project/mounting-structure-item/create', payload)
-      setMessage(response.data?.message || 'Mounting structure added successfully')
+      setMessage(toText(response.data?.message) || 'Mounting structure added successfully')
       // Clear the form for the next entry
       setSelectedMegaProjectId('')
       setTableConfigName('')
@@ -118,11 +118,7 @@ const ModuleMountingStructure = () => {
       setRows({})
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (requestError) {
-      setError(
-        requestError.response?.data?.message ||
-          requestError.message ||
-          'Failed to add mounting structure'
-      )
+      setError(errorText(requestError, 'Failed to add mounting structure'))
     } finally {
       setSubmitting(false)
     }
@@ -133,9 +129,7 @@ const ModuleMountingStructure = () => {
       try {
         setItems(await fetchItemList())
       } catch (requestError) {
-        setError(
-          requestError.response?.data?.message || requestError.message || 'Failed to load items'
-        )
+        setError(errorText(requestError, 'Failed to load items'))
       } finally {
         setLoading(false)
       }
@@ -145,11 +139,7 @@ const ModuleMountingStructure = () => {
       try {
         setMegaProjects(await fetchAllMegaProjects())
       } catch (requestError) {
-        setMegaProjectError(
-          requestError.response?.data?.message ||
-            requestError.message ||
-            'Failed to load mega projects'
-        )
+        setMegaProjectError(errorText(requestError, 'Failed to load mega projects'))
       } finally {
         setLoadingMegaProjects(false)
       }
@@ -165,11 +155,7 @@ const ModuleMountingStructure = () => {
     fetchTableConfigurations()
       .then(setTableConfigs)
       .catch((requestError) =>
-        setTableConfigError(
-          requestError.response?.data?.message ||
-            requestError.message ||
-            'Failed to load table configurations'
-        )
+        setTableConfigError(errorText(requestError, 'Failed to load table configurations'))
       )
       .finally(() => setLoadingTableConfigs(false))
   }, [])

@@ -99,7 +99,7 @@ const SingleOut = () => {
 
   // Find the "Others" worker from the list
   const othersWorker = lineWorkers.find(worker => 
-    worker.name.toLowerCase().includes("others") || 
+    (worker.name || "").toLowerCase().includes("others") || 
     (worker.role?.name || "").toLowerCase().includes("other department")
   );
   
@@ -206,7 +206,7 @@ const SingleOut = () => {
     if (!searchTerm) return true;
     const term = searchTerm.toLowerCase();
     return (
-      item.name.toLowerCase().includes(term) ||
+      item.name?.toLowerCase().includes(term) ||
       item.code?.toLowerCase().includes(term) ||
       item.category?.toLowerCase().includes(term)
     );

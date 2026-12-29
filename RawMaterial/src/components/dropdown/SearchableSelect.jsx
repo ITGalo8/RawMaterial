@@ -68,7 +68,7 @@ const SearchableSelect = ({
   const selected = options.find((o) => String(o.id) === String(value));
   const term = search.trim().toLowerCase();
   const visibleOptions = term
-    ? options.filter((o) => o.name.toLowerCase().includes(term))
+    ? options.filter((o) => String(o.name ?? "").toLowerCase().includes(term))
     : options;
 
   return (

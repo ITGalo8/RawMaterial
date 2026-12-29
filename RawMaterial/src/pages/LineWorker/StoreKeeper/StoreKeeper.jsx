@@ -244,7 +244,7 @@ const StoreKeeper = () => {
                 <option value="">Select a line worker</option>
                 {lineWorkers.map((worker) => (
                   <option key={worker.id} value={worker.id}>
-                    {worker.name} - {worker.role.name}
+                    {worker.name} - {worker.role?.name || "—"}
                   </option>
                 ))}
               </select>
@@ -326,10 +326,10 @@ const StoreKeeper = () => {
                     {/* Materials */}
                     <div className="px-5 py-4 flex-1">
                       <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-ink-500">
-                        <FaBoxOpen /> Materials ({request.rawMaterialRequested.length})
+                        <FaBoxOpen /> Materials ({request.rawMaterialRequested?.length || 0})
                       </div>
                       <ul className="divide-y divide-ink-100 rounded-lg border border-ink-200">
-                        {request.rawMaterialRequested.map((mat, i) => (
+                        {request.rawMaterialRequested?.map((mat, i) => (
                           <li key={i} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
                             <span className="text-ink-800 min-w-0 break-words">{mat.name}</span>
                             <span className="shrink-0 font-semibold text-ink-950 tabular-nums">

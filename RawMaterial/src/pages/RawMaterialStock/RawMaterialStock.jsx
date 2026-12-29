@@ -184,7 +184,7 @@ const RawMaterialStock = () => {
           item.name?.toLowerCase().includes(s) ||
           item.unit?.toLowerCase().includes(s) ||
           item.stock?.toString().includes(s) ||
-          item.containers.some((c) => c.name.toLowerCase().includes(s))
+          item.containers.some((c) => String(c.name ?? "").toLowerCase().includes(s))
       );
     }
 

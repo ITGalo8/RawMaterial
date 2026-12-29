@@ -3,6 +3,7 @@ import Api from '../../auth/Api'
 import { useDraftState } from './useDraftState'
 import ClearDraftButton from './ClearDraftButton'
 import MultiSelect from '../../components/dropdown/MultiSelect'
+import { errorText, toText } from './megaProjectApi'
 
 const INITIAL_FORM_DATA = {
   name: '',
@@ -60,11 +61,7 @@ const MegaProjectCreate = () => {
             }))
         )
       } catch (requestError) {
-        setTableConfigurationError(
-          requestError.response?.data?.message ||
-            requestError.message ||
-            'Failed to load table configurations'
-        )
+        setTableConfigurationError(errorText(requestError, 'Failed to load table configurations'))
       } finally {
         setLoadingTableConfigurations(false)
       }
@@ -94,11 +91,7 @@ const MegaProjectCreate = () => {
             }))
         )
       } catch (requestError) {
-        setPvModuleError(
-          requestError.response?.data?.message ||
-            requestError.message ||
-            'Failed to load PV modules'
-        )
+        setPvModuleError(errorText(requestError, 'Failed to load PV modules'))
       } finally {
         setLoadingPvModules(false)
       }
@@ -162,15 +155,11 @@ const MegaProjectCreate = () => {
 
     try {
       const response = await Api.post('/v2/mega-project/create', payload)
-      setMessage(response.data?.message || 'Mega project created successfully')
+      setMessage(toText(response.data?.message) || 'Mega project created successfully')
       setFormData(INITIAL_FORM_DATA)
       setTableConfigurationQuantities({})
     } catch (requestError) {
-      setError(
-        requestError.response?.data?.message ||
-          requestError.message ||
-          'Failed to create mega project'
-      )
+      setError(errorText(requestError, 'Failed to create mega project'))
       console.error('Error creating mega project:', requestError)
     } finally {
       setLoading(false)

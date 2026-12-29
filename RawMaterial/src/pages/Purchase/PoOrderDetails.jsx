@@ -431,7 +431,7 @@ const PoOrderDetails = () => {
   const ItemsPanel = ({ po }) => (
     <div>
       <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-ink-900">
-        <Package className="h-4 w-4" /> Items ({po.items.length})
+        <Package className="h-4 w-4" /> Items ({po.items?.length || 0})
       </div>
 
       {/* Table on md+, stacked list on mobile */}
@@ -450,7 +450,7 @@ const PoOrderDetails = () => {
             </tr>
           </thead>
           <tbody className="divide-y divide-ink-100">
-            {po.items.map((item) => {
+            {po.items?.map((item) => {
               const isFull = item.receivedQty >= item.quantity;
               const isPartial = item.receivedQty > 0 && item.receivedQty < item.quantity;
               return (
@@ -479,7 +479,7 @@ const PoOrderDetails = () => {
       </div>
 
       <ul className="md:hidden space-y-2">
-        {po.items.map((item) => {
+        {po.items?.map((item) => {
           const isFull = item.receivedQty >= item.quantity;
           const isPartial = item.receivedQty > 0 && item.receivedQty < item.quantity;
           return (
@@ -770,7 +770,7 @@ const PoOrderDetails = () => {
                         </td>
                         <td>
                           <ProgressBar po={po} />
-                          <div className="mt-1 text-[11px] text-ink-400">{po.items.length} item(s)</div>
+                          <div className="mt-1 text-[11px] text-ink-400">{po.items?.length || 0} item(s)</div>
                         </td>
                         <td className="whitespace-nowrap text-ink-600">{formatDate(po.date)}</td>
                         <td>

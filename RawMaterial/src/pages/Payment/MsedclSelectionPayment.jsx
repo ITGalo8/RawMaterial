@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import axios from "axios";
+import { toText } from "../../utils/toText";
 import {
   RefreshCw,
   Loader2,
@@ -42,11 +43,11 @@ const MsedclSelectionPayment = () => {
       setError("");
       const response = await axios.get(`${SERVICE_API_URL}/admin/msedcl-selection-payment-summary`);
       if (response?.data?.success === false) {
-        throw new Error(response.data.message || "Request failed");
+        throw new Error(toText(response.data.message) || "Request failed");
       }
       setSummary(response?.data || null);
     } catch (err) {
-      setError(err?.response?.data?.message || err?.message || "Failed to load MSEDCL selection payment summary");
+      setError(toText(err?.response?.data?.message) || err?.message || "Failed to load MSEDCL selection payment summary");
       console.error("API Error:", err);
     } finally {
       setLoading(false);
@@ -121,7 +122,7 @@ const MsedclSelectionPayment = () => {
           <div>
             <div className="inline-flex items-center gap-2 rounded-full bg-brand-400/15 px-3 py-1 text-xs font-semibold text-brand-300">
               <IndianRupee className="h-3.5 w-3.5" />
-              {summary?.message || "MSEDCL selection payment summary"}
+              {toText(summary?.message) || "MSEDCL selection payment summary"}
             </div>
             <h1 className="mt-3 text-2xl font-bold tracking-tight sm:text-3xl">MSEDCL Selection Payment</h1>
             <p className="mt-1 text-sm text-ink-300">

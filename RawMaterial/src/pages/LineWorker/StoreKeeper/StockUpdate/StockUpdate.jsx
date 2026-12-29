@@ -35,7 +35,7 @@ const StockUpdate = () => {
   }, []);
 
   const filteredMaterials = rawMaterials.filter((material) =>
-    material.name.toLowerCase().includes(searchTerm.toLowerCase())
+    (material.name || "").toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   const handleMaterialSelect = (material) => {
