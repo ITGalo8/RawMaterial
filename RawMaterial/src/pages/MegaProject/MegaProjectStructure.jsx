@@ -4,7 +4,8 @@ import { useDraftState } from './useDraftState'
 import ClearDraftButton from './ClearDraftButton'
 import MultiSelect from '../../components/dropdown/MultiSelect'
 import SearchableSelect from '../../components/dropdown/SearchableSelect'
-import { fetchAllMegaProjects, fetchTableConfigurations, MAX_ITEMS_PER_REQUEST } from './megaProjectApi'
+import AddRawMaterialButton from './AddRawMaterialButton'
+import { fetchAllMegaProjects, fetchItemList, fetchTableConfigurations } from './megaProjectApi'
 
 // Optional per-item fields, in the order they are shown and sent
 const ITEM_FIELDS = [
@@ -72,6 +73,16 @@ const MegaProjectStructure = () => {
     }))
   }
 
+  // Refresh the list and select the new item so its details can be filled in
+  const handleRawMaterialAdded = (itemList, newItem) => {
+    setItems(itemList)
+    if (!newItem) return
+    setSelectedItemIds((current) =>
+      current.includes(newItem.id) ? current : [...current, newItem.id]
+    )
+    setRows((current) => ({ ...current, [newItem.id]: current[newItem.id] || emptyRow() }))
+  }
+
   const hasDraft =
     Boolean(selectedMegaProjectId) ||
     Boolean(tableConfigName) ||
@@ -131,14 +142,7 @@ const MegaProjectStructure = () => {
   useEffect(() => {
     const fetchItems = async () => {
       try {
-        const response = await Api.get('/purchase/items')
-        const itemList = response?.data?.items
-
-        if (!Array.isArray(itemList)) {
-          throw new Error('Invalid items response')
-        }
-
-        setItems(itemList)
+        setItems(await fetchItemList())
       } catch (requestError) {
         setError(
           requestError.response?.data?.message ||
@@ -244,6 +248,11 @@ const MegaProjectStructure = () => {
             placeholder="Select items"
             searchPlaceholder="Search items..."
             loadingText={loading ? 'Loading items...' : 'No items available'}
+          />
+          <AddRawMaterialButton
+            onAdded={handleRawMaterialAdded}
+            onError={setError}
+            disabled={submitting}
           />
         </div>
 

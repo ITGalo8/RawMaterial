@@ -1,6 +1,7 @@
 // import React, { useEffect, useState } from "react";
 import React, { useEffect, useRef, useState } from "react";
 import Api from "../../auth/Api";
+import { checkBulkItemUnits } from "../../utils/bulkItemUnits";
 
 const AddRawMaterial = ({
   isEditMode = false,
@@ -25,6 +26,9 @@ const AddRawMaterial = ({
   const [bulkLoading, setBulkLoading] = useState(false);
   const [bulkResult, setBulkResult] = useState(null);
   const bulkFileRef = useRef(null);
+  const [bulkChecking, setBulkChecking] = useState(false);
+  const [bulkErrors, setBulkErrors] = useState([]);
+  const bulkCheckId = useRef(0); // only the latest chosen file's check counts
 
 
   const SourceOption = [
@@ -80,6 +84,11 @@ const AddRawMaterial = ({
   const unitMissingFromList =
     unit && !unitList.some((u) => u?.name === unit) ? unit : "";
 
+  // An existing item can't be renamed: a different name means a new item, so
+  // "Create New Item" replaces "Update Item" then
+  const nameChanged =
+    isEditMode && rawMaterialName.trim() !== String(editData?.name ?? "").trim();
+
   const buildPayload = () => {
     return {
       name: rawMaterialName,
@@ -107,6 +116,12 @@ const AddRawMaterial = ({
   const handleSubmit = async (e) => {
     e.preventDefault();
 
+    // Pressing Enter with a changed name must not update the existing item
+    if (nameChanged) {
+      handleCreateNew();
+      return;
+    }
+
     if (!rawMaterialName || !unit || !source || !hsnCode) {
       alert("Please fill all required fields");
       return;
@@ -118,6 +133,7 @@ const AddRawMaterial = ({
 
       if (isEditMode && editData?.id) {
         payload.id = editData.id;
+        payload.name = editData.name;
         // Base Unit cannot be changed on update: leave it out so the saved unit stays as it is
         delete payload.unit;
         const response = await Api.put("/common/item/update", payload);
@@ -187,8 +203,8 @@ const AddRawMaterial = ({
 // mohit changes 
   const downloadTemplate = () => {
     const header = "name,unit,source,hsnCode,description,conversionUnit,conversionFactor";
-    const example1 = "Iron Rod,KG,Raw Material,7214,Iron rod 10mm,G,1000";
-    const example2 = "Cable 1.5mm,MTR,Installation Material,8544,1.5mm electrical cable,,";
+    const example1 = "Iron Rod,Kg,Raw Material,7214,Iron rod 10mm,Gm,1000";
+    const example2 = "Cable 1.5mm,Mtr,Installation Material,8544,1.5mm electrical cable,,";
     const csv = [header, example1, example2].join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -199,6 +215,28 @@ const AddRawMaterial = ({
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+  };
+
+  // Check the units as soon as a file is chosen: it can only be uploaded when
+  // every Base Unit and Conversion Unit is in the unit list
+  const handleBulkFileChange = async (file) => {
+    const checkId = ++bulkCheckId.current;
+    setBulkResult(null);
+    setBulkErrors([]);
+    setBulkFile(null);
+    setBulkChecking(Boolean(file));
+    if (!file) return;
+
+    let result;
+    try {
+      result = await checkBulkItemUnits(file, unitList.map((u) => u.name));
+    } catch {
+      result = { errors: [{ message: "The file could not be read" }] };
+    }
+    if (checkId !== bulkCheckId.current) return;
+    setBulkChecking(false);
+    setBulkErrors(result.errors);
+    if (result.errors.length === 0) setBulkFile(result.file);
   };
 
   const handleBulkUpload = async () => {
@@ -242,15 +280,15 @@ const AddRawMaterial = ({
             <input
               value={rawMaterialName}
               onChange={(e) => setRawMaterialName(e.target.value)}
-              readOnly={isEditMode}
-              title={isEditMode ? "Item Name can't be changed on update" : undefined}
-              className={`w-full px-4 py-3 rounded-lg border ${
-                isEditMode ? "border-ink-200 bg-ink-100 text-ink-700 cursor-not-allowed" : ""
-              }`}
+              className="w-full px-4 py-3 rounded-lg border border-brand-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-400/40"
               required
             />
             {isEditMode && (
-              <p className="mt-1 text-xs text-ink-500">Item Name can't be changed on update.</p>
+              <p className="mt-1 text-xs text-ink-500">
+                {nameChanged
+                  ? "Name changed: this will be saved as a new item."
+                  : "Changing the name creates a new item."}
+              </p>
             )}
           </div>
 
@@ -260,7 +298,7 @@ const AddRawMaterial = ({
             <select
               value={source}
               onChange={(e) => setSource(e.target.value)}
-                            className={`w-full px-4 py-3 rounded-lg border`}
+                            className={`w-full px-4 py-3 rounded-lg border border-brand-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-400/40`}
 
               required
             >
@@ -294,7 +332,7 @@ const AddRawMaterial = ({
             <select
               value={unit}
               onChange={(e) => setUnit(e.target.value)}
-                            className={`w-full px-4 py-3 rounded-lg border`}
+                            className={`w-full px-4 py-3 rounded-lg border border-brand-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-400/40`}
 
               required
             >
@@ -325,7 +363,7 @@ const AddRawMaterial = ({
               value={conversionUnit}
               onChange={(e) => setConversionUnit(e.target.value)}
               disabled={!unit}
-              className="w-full px-4 py-3 rounded-lg border"
+              className="w-full px-4 py-3 rounded-lg border border-brand-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-400/40"
             >
               <option value="">Select Conversion Unit</option>
               {unitList.map((u) => (
@@ -348,7 +386,7 @@ const AddRawMaterial = ({
                 step="0.001"
                 value={conversionFactor}
                 onChange={(e) => setConversionFactor(e.target.value)}
-                className="flex-1 px-4 py-3 rounded-lg border"
+                className="flex-1 px-4 py-3 rounded-lg border border-brand-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-400/40"
               />
             </div>
           </div>
@@ -363,7 +401,7 @@ const AddRawMaterial = ({
               value={hsnCode}
               onChange={(e) => setHsnCode(e.target.value)}
               maxLength="10"
-              className="w-full px-4 py-3 rounded-lg border"
+              className="w-full px-4 py-3 rounded-lg border border-brand-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-400/40"
               required
             />
           </div>
@@ -377,29 +415,31 @@ const AddRawMaterial = ({
               rows="3"
               value={rawMaterialDescription}
               onChange={(e) => setRawMaterialDescription(e.target.value)}
-              className="w-full px-4 py-3 rounded-lg border resize-none"
+              className="w-full px-4 py-3 rounded-lg border border-brand-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-400/40 resize-none"
             />
           </div>
 
           {/* BUTTONS */}
           <div className="sm:col-span-2 flex gap-4">
-            <button
-              type="submit"
-              disabled={loading}
-              className={`h-[48px] rounded-lg bg-brand-400 font-semibold hover:bg-brand-500 transition-all ${
-                isEditMode ? "flex-1" : "w-full"
-              }`}
-            >
-              {loading
-                ? isEditMode
-                  ? "Updating..."
-                  : "Saving..."
-                : isEditMode
-                  ? "Update Item"
-                  : "Add Item"}
-            </button>
+            {!nameChanged && (
+              <button
+                type="submit"
+                disabled={loading}
+                className={`h-[48px] rounded-lg bg-brand-400 font-semibold hover:bg-brand-500 transition-all ${
+                  isEditMode ? "flex-1" : "w-full"
+                }`}
+              >
+                {loading
+                  ? isEditMode
+                    ? "Updating..."
+                    : "Saving..."
+                  : isEditMode
+                    ? "Update Item"
+                    : "Add Item"}
+              </button>
+            )}
 
-            {isEditMode && (
+            {nameChanged && (
               <button
                 type="button"
                 onClick={handleCreateNew}
@@ -416,14 +456,22 @@ const AddRawMaterial = ({
         {/* multiple items upload */}
         {!isEditMode && (
           <div className="mt-8 border-t pt-6">
-            <h3 className="text-lg font-bold text-ink-700 mb-1">Bulk Upload via CSV</h3>
+            <h3 className="text-lg font-bold text-ink-700 mb-1">Bulk Upload via CSV / Excel</h3>
             <p className="text-sm text-ink-500 mb-4">
-              Upload a CSV with columns:{" "}
+              Upload a CSV or Excel file with columns:{" "}
               <code className="bg-ink-100 px-1 rounded text-xs">
                 name, unit, source, hsnCode, description, conversionUnit, conversionFactor
               </code>
               . Source must be <strong>Raw Material</strong> or{" "}
               <strong>Installation Material</strong>.
+            </p>
+            <p className="text-sm text-ink-500 mb-4">
+              <strong>unit</strong> and <strong>conversionUnit</strong> must match one of:{" "}
+              {unitList.length > 0
+                ? unitList.map((u) => u.name).join(", ")
+                : unitLoading
+                  ? "Loading units..."
+                  : "Units could not be loaded, so upload is not available. Please reload the page."}
             </p>
 
             <div className="flex flex-wrap items-center gap-3">
@@ -439,10 +487,13 @@ const AddRawMaterial = ({
                 ref={bulkFileRef}
                 type="file"
                 accept=".csv,.xlsx,.xls"
-                onChange={(e) => {
-                  setBulkResult(null);
-                  setBulkFile(e.target.files[0] || null);
+                disabled={bulkLoading || unitList.length === 0}
+                // Cleared so the same file can be chosen again after fixing it
+                onClick={(e) => {
+                  e.target.value = "";
+                  handleBulkFileChange(null);
                 }}
+                onChange={(e) => handleBulkFileChange(e.target.files[0] || null)}
                 className="text-sm text-ink-600 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-brand-400 file:font-semibold file:text-sm hover:file:bg-brand-500"
               />
 
@@ -452,9 +503,25 @@ const AddRawMaterial = ({
                 disabled={bulkLoading || !bulkFile}
                 className="px-4 py-2 rounded-lg bg-brand-400 font-semibold text-sm hover:bg-brand-500 transition-all disabled:opacity-50"
               >
-                {bulkLoading ? "Uploading..." : "Upload"}
+                {bulkLoading ? "Uploading..." : bulkChecking ? "Checking..." : "Upload"}
               </button>
             </div>
+
+            {bulkErrors.length > 0 && (
+              <div role="alert" className="mt-4 p-4 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
+                <p className="font-semibold mb-1">
+                  File not uploaded. Fix the following and choose the file again:
+                </p>
+                <ul className="max-h-60 overflow-auto list-disc list-inside">
+                  {bulkErrors.map((item, i) => (
+                    <li key={i}>
+                      {item.row ? `Row ${item.row}${item.name ? ` (${item.name})` : ""}: ` : ""}
+                      {item.message}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             {bulkResult && (
               <div className="mt-4 p-4 rounded-lg bg-green-50 border border-green-200 text-sm">

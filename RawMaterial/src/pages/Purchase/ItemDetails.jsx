@@ -119,6 +119,13 @@ const ItemDetails = () => {
     try {
       console.log("Update successful, refreshing data...");
       
+      // "Create New Item": the selected item is unchanged, only the list has a new entry
+      if (updatedItemData && String(updatedItemData.id) !== String(editItemData?.id)) {
+        const res = await Api.get("/purchase/items");
+        setItems(res?.data?.items || []);
+        return;
+      }
+
       if (updatedItemData) {
         setItems(prev => prev.map(item => 
           item.id === selectedItemId 
