@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import SearchableSelect from "../../components/dropdown/SearchableSelect";
-import { findPoItem, invoiceSnapshot, itemKey, itemSource, newInvoiceRow } from "./poInvoices";
+import { invoiceSnapshot, itemKey, itemSource, newInvoiceRow, orderQuantity, overOrderErrors } from "./poInvoices";
 
 const ErrorText = ({ children }) => (children ? <p className="mt-1 text-xs text-red-600">{children}</p> : null);
 
@@ -14,6 +14,7 @@ const InvoiceRowsSection = ({ rows, setRows, errors, onRowEdited, items, itemsLo
   const shownRows = rows.length ? rows : [starterRow];
   // No more invoice rows than items in the PO. Saved rows above the limit stay; only adding stops.
   const canAdd = shownRows.length < items.length;
+  const overOrder = overOrderErrors(rows, items);
 
   const options = [];
   items.forEach((item) => {
@@ -37,13 +38,10 @@ const InvoiceRowsSection = ({ rows, setRows, errors, onRowEdited, items, itemsLo
   const pickItem = (row, optionId) => {
     const item = items.find((i) => itemKey(i.itemId, itemSource(i)) === optionId);
     if (!item) return;
-    const previousUnit = findPoItem(items, row.item_id, row.source)?.unit || "";
-    // A unit typed by the user stays
-    const prefillUnit = !row.unit.trim() || row.unit === previousUnit;
     update(row.key, {
       item_id: String(item.itemId),
       source: itemSource(item),
-      ...(prefillUnit ? { unit: item.unit || "" } : {}),
+      unit: item.unit || "", // always the PO item's unit: the user cannot change it
     });
   };
 
@@ -83,7 +81,8 @@ const InvoiceRowsSection = ({ rows, setRows, errors, onRowEdited, items, itemsLo
         )}
 
         {shownRows.map((row, index) => {
-          const own = errors[row.key] || {};
+          const own = { ...(overOrder[row.key] && { quantity: overOrder[row.key] }), ...errors[row.key] };
+          const ordered = orderQuantity(items, row.item_id, row.source);
           const id = (name) => `${name}_${row.key}`;
           const value = row.item_id ? itemKey(row.item_id, row.source) : "";
           const notInPo = value && !itemsLoading && !itemsError && !options.some((o) => o.id === value);
@@ -126,7 +125,7 @@ const InvoiceRowsSection = ({ rows, setRows, errors, onRowEdited, items, itemsLo
                 {input("commercial_invoice_no", "Invoice No")}
                 {input("commercial_invoice_date", "Invoice Date", { type: "date" })}
               </div>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr]">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr]">
                 <div className="min-w-0 sm:col-span-2 lg:col-span-1">
                   <p className="label">
                     Item <span className="text-red-500">*</span>
@@ -142,21 +141,28 @@ const InvoiceRowsSection = ({ rows, setRows, errors, onRowEdited, items, itemsLo
                   />
                   <ErrorText>{own.item_id}</ErrorText>
                 </div>
-                {input(
-                  "quantity",
-                  "Quantity",
-                  {
-                    inputMode: "decimal",
-                    placeholder: "0",
-                    onChange: (e) => {
-                      // Up to 3 decimal places
-                      if (/^\d*\.?\d{0,3}$/.test(e.target.value)) update(row.key, { quantity: e.target.value });
+                <div className="sm:col-span-2 lg:col-span-1">
+                  {input(
+                    "quantity",
+                    `Quantity${row.unit ? ` (${row.unit})` : ""}`,
+                    {
+                      inputMode: "decimal",
+                      placeholder: "0",
+                      onChange: (e) => {
+                        // Up to 3 decimal places
+                        if (/^\d*\.?\d{0,3}$/.test(e.target.value)) update(row.key, { quantity: e.target.value });
+                      },
                     },
-                  },
-                  true,
-                )}
-                {input("unit", "Unit")}
-                <div className="sm:col-span-2 lg:col-span-3">
+                    true,
+                  )}
+                  <ErrorText>{own.unit}</ErrorText>
+                  {ordered !== null && (
+                    <p className="mt-1 text-xs text-ink-500">
+                      Order quantity: {ordered} {row.unit}
+                    </p>
+                  )}
+                </div>
+                <div className="sm:col-span-2">
                   <label className="label" htmlFor={id("commodity_description")}>
                     Description
                   </label>

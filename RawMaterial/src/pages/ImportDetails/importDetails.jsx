@@ -29,6 +29,7 @@ import {
   invoicesForUpdate,
   invoicesFromDraft,
   invoicesToDraft,
+  overOrderErrors,
   recordToInvoiceRows,
   splitInvoiceErrors,
   validateInvoices,
@@ -682,13 +683,16 @@ const ImportDetailsForm = ({ poId }) => {
       errs.container_details = `Container ${badRow + 1}: enter both container no and seal no (or lower the number of containers)`;
     }
     // Invoices not touched are not sent, so an old record without an item can still get its other details updated
-    const rowErrors =
-      editingRecord && !invoicesChanged(editingRecord, invoices) ? {} : validateInvoices(invoices);
+    const checkInvoices = !editingRecord || invoicesChanged(editingRecord, invoices);
+    const rowErrors = checkInvoices ? validateInvoices(invoices) : {};
+    // The invoice rows show these themselves, as they are typed
+    const overOrder = checkInvoices ? overOrderErrors(invoices, poItems) : {};
+    const blockingRows = { ...rowErrors, ...overOrder };
     setFieldErrors(errs);
     setInvoiceErrors(rowErrors);
     if (errs.boe_no) focusField("boe_no");
-    else showFirstInvoiceError(rowErrors);
-    return Object.keys(errs).length === 0 && Object.keys(rowErrors).length === 0;
+    else showFirstInvoiceError(blockingRows);
+    return Object.keys(errs).length === 0 && Object.keys(blockingRows).length === 0;
   };
 
   // Put a record (or an empty form) into the form state

@@ -91,6 +91,35 @@ export const itemSource = (item) => item?.itemSource || "mysql";
 export const findPoItem = (items, itemId, source) =>
   text(itemId) ? (items || []).find((i) => itemKey(i.itemId, itemSource(i)) === itemKey(itemId, source)) : undefined;
 
+// Ordered quantity of an item (it can be on several PO lines); null when it is not known
+export const orderQuantity = (items, itemId, source) => {
+  const lines = (items || []).filter((i) => text(itemId) && itemKey(i.itemId, itemSource(i)) === itemKey(itemId, source));
+  const total = lines.reduce((sum, line) => sum + (text(line.quantity) ? Number(line.quantity) : NaN), 0);
+  return lines.length && Number.isFinite(total) ? Number(total.toFixed(6)) : null;
+};
+
+// { row key: message } for the rows of every item whose rows add up to more than the ordered quantity
+export const overOrderErrors = (rows, items) => {
+  const groups = new Map();
+  rows.forEach((row) => {
+    if (!row.item_id || !(Number(row.quantity) > 0)) return;
+    const key = itemKey(row.item_id, row.source);
+    groups.set(key, [...(groups.get(key) || []), row]);
+  });
+  const errors = {};
+  groups.forEach((group) => {
+    const limit = orderQuantity(items, group[0].item_id, group[0].source);
+    const total = Number(group.reduce((sum, row) => sum + Number(row.quantity), 0).toFixed(6));
+    if (limit === null || total <= limit) return;
+    const message =
+      group.length === 1
+        ? `Cannot be more than the order quantity (${limit})`
+        : `The ${group.length} rows of this item add up to ${total}, more than the order quantity (${limit})`;
+    group.forEach((row) => (errors[row.key] = message));
+  });
+  return errors;
+};
+
 // ---------- Comparing and sending ----------
 // Comparable text of the rows (the page-only key is left out)
 export const invoiceSnapshot = (rows) =>
