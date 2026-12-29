@@ -319,6 +319,7 @@ const AppRoutes = () => {
                 "Assemble",
                 "Disassemble",
                 "Stamping",
+                "Testing",
                 "Winding",
                 "Winding Connection",
               ]}
@@ -814,25 +815,6 @@ const AppRoutes = () => {
               ]}
             >
               <PendingProcess />
-            </ProtectedRoute>
-          }
-        />
-
-        <Route
-          path="Item-Request-history"
-          element={
-            <ProtectedRoute
-              allowedRoles={[
-                "SFG Work",
-                "Assemble",
-                "Disassemble",
-                "Stamping",
-                "Testing",
-                "Winding",
-                "Winding Connection",
-              ]}
-            >
-              <RequestItemHistory />
             </ProtectedRoute>
           }
         />

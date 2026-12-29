@@ -14,7 +14,7 @@ import {
   HiEye,
   HiArrowLeft,
 } from 'react-icons/hi'
-import { fetchMegaProjectsPage, fetchItemNameMap } from './megaProjectApi'
+import { errorText, fetchItemNameMap, fetchMegaProjectsPage } from './megaProjectApi'
 import ProjectItemsPanel from './ProjectItemsPanel'
 
 const PAGE_SIZES = [10, 25, 50]
@@ -157,11 +157,7 @@ const MegaProjectHistory = () => {
       } catch (requestError) {
         if (cancelled) return
         setProjects([])
-        setError(
-          requestError.response?.data?.message ||
-            requestError.message ||
-            'Failed to load mega projects'
-        )
+        setError(errorText(requestError, 'Failed to load mega projects'))
       } finally {
         if (!cancelled) setLoading(false)
       }

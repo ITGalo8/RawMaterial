@@ -31,8 +31,8 @@ import {
 const getCreatorId = (po) => po?.createdBy?.id || po?.createdBy?.name || "";
 const getCreatorName = (po) => po?.createdBy?.name || "—";
 
-const getInitials = (name = "") =>
-  name
+const getInitials = (name) =>
+  String(name || "")
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 2)

@@ -354,7 +354,7 @@ const PrePo = () => {
 
     return itemList.filter(
       (item) =>
-        item.name.toLowerCase().includes(query.toLowerCase()) ||
+        item.name?.toLowerCase().includes(query.toLowerCase()) ||
         (item.hsnCode &&
           item.hsnCode.toLowerCase().includes(query.toLowerCase())) ||
         (item.modelNumber &&

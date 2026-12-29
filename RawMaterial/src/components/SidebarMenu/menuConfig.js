@@ -225,8 +225,8 @@ export const getPageTitle = (pathname) => {
   return first.replace(/[-_]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 };
 
-export const getInitials = (name = "") =>
-  name
+export const getInitials = (name) =>
+  String(name || "")
     .split(/[\s@.]+/)
     .filter(Boolean)
     .slice(0, 2)

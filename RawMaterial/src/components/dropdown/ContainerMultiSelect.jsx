@@ -52,7 +52,7 @@ const ContainerMultiSelect = ({ options, value = [], onChange, loading, invalid 
   const selected = options.filter((o) => value.includes(o.id));
   const term = search.trim().toLowerCase();
   const visibleOptions = term
-    ? options.filter((o) => o.name.toLowerCase().includes(term))
+    ? options.filter((o) => String(o.name ?? "").toLowerCase().includes(term))
     : options;
 
   return (

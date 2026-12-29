@@ -1,4 +1,17 @@
 import Api from '../../auth/Api'
+import { toText } from '../../utils/toText'
+
+export { toText }
+
+// Readable text of any error: the API's message with its details, or the error's own message
+export const errorText = (requestError, fallback) => {
+  const data = requestError?.response?.data
+  const main = toText(data?.message) || toText(requestError?.message) || fallback
+  const details = (Array.isArray(data?.errors) ? data.errors : [])
+    .map(toText)
+    .filter((detail) => detail && detail !== main)
+  return [main, ...details].join('\n')
+}
 
 // The API returns at most 100 rows per page and accepts at most 500 items per request
 const MAX_PAGE_SIZE = 100

@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { toText } from '../utils/toText';
 
 const Api = axios.create({
   baseURL: import.meta.env.VITE_API_URL,
@@ -23,12 +24,20 @@ Api.interceptors.response.use(
   async (error) => {
     const originalRequest = error.config;
 
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    // Pages show this message as it is, and React crashes when it is an object: always make it text
+    const data = error.response?.data;
+    if (data && typeof data === 'object' && data.message && typeof data.message === 'object') {
+      data.message = toText(data.message);
+    }
+
+    // A wrong password also gives 401: there is no session to refresh, and the login page shows the error
+    const isLogin = String(originalRequest?.url || '').includes('/auth/login');
+
+    if (error.response?.status === 401 && !isLogin && !originalRequest._retry) {
       if (isRefreshing) {
-        return new Promise((resolve) => {
-          failedRequestsQueue.push(() => {
-            resolve(Api(originalRequest));
-          });
+        return new Promise((resolve, reject) => {
+          originalRequest._retry = true;
+          failedRequestsQueue.push({ retry: () => resolve(Api(originalRequest)), reject });
         });
       }
 
@@ -54,11 +63,14 @@ Api.interceptors.response.use(
 
         Api.defaults.headers.Authorization = `Bearer ${accessToken}`;
 
-        failedRequestsQueue.forEach((cb) => cb());
+        failedRequestsQueue.forEach((request) => request.retry());
         failedRequestsQueue = [];
 
         return Api(originalRequest);
       } catch (refreshError) {
+        // Requests waiting for the new token must not hang
+        failedRequestsQueue.forEach((request) => request.reject(refreshError));
+        failedRequestsQueue = [];
         localStorage.removeItem('accessToken');
         localStorage.removeItem('refreshToken');
         window.location.href = '/';

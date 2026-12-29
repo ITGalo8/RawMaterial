@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { HiChip, HiLightningBolt, HiRefresh, HiChevronLeft, HiChevronRight } from 'react-icons/hi'
 import Api from '../../auth/Api'
+import { errorText, toText } from './megaProjectApi'
 
 const LIST_LIMIT = 21 // 3 per row
 
@@ -97,9 +98,7 @@ const ModuleList = () => {
         totalPages: Math.max(1, Number(p.totalPages) || 1),
       })
     } catch (requestError) {
-      setListError(
-        requestError.response?.data?.message || requestError.message || 'Failed to load PV modules'
-      )
+      setListError(errorText(requestError, 'Failed to load PV modules'))
     } finally {
       setListLoading(false)
     }
@@ -173,17 +172,13 @@ const ModuleList = () => {
         { name, category, watt }
       )
 
-      setMessage(response.data?.message || 'PV module created successfully')
+      setMessage(toText(response.data?.message) || 'PV module created successfully')
       setFormData({ name: '', category: '', watt: '' })
       // Show the new module in the list
       if (page === 1) loadModules(1)
       else setPage(1)
     } catch (requestError) {
-      setError(
-        requestError.response?.data?.message ||
-          requestError.message ||
-          'Failed to create PV module'
-      )
+      setError(errorText(requestError, 'Failed to create PV module'))
       console.error('Error creating PV module:', requestError)
     } finally {
       setLoading(false)

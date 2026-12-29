@@ -1,11 +1,11 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import Api from '../../auth/Api'
 import { useDraftState } from './useDraftState'
 import ClearDraftButton from './ClearDraftButton'
 import MultiSelect from '../../components/dropdown/MultiSelect'
 import SearchableSelect from '../../components/dropdown/SearchableSelect'
 import AddRawMaterialButton from './AddRawMaterialButton'
-import { fetchAllMegaProjects, fetchItemList, fetchTableConfigurations } from './megaProjectApi'
+import { errorText, fetchAllMegaProjects, fetchItemList, fetchTableConfigurations, toText } from './megaProjectApi'
 
 // Optional per-item fields, in the order they are shown and sent
 const ITEM_FIELDS = [
@@ -43,16 +43,6 @@ const toPayloadItem = (itemId, row) => {
   return out
 }
 
-// Readable text of any error: the API's message with its details, or the error's own message
-const errorText = (requestError, fallback) => {
-  const data = requestError?.response?.data
-  const main = data?.message || requestError?.message || fallback
-  const details = (Array.isArray(data?.errors) ? data.errors : [])
-    .map((detail) => (typeof detail === 'string' ? detail : detail?.message))
-    .filter((detail) => detail && detail !== main)
-  return [main, ...details].join('\n')
-}
-
 const MegaProjectStructure = () => {
   const [items, setItems] = useState([])
   const [selectedItemIds, setSelectedItemIds] = useDraftState('mega-project-structure:items', [])
@@ -69,6 +59,13 @@ const MegaProjectStructure = () => {
   const [error, setError] = useState('')
   const [megaProjectError, setMegaProjectError] = useState('')
   const [message, setMessage] = useState('')
+
+  // The draft as it was when the page opened, to check it against the loaded lists
+  const draftRef = useRef({
+    projectId: selectedMegaProjectId,
+    configName: tableConfigName,
+    itemIds: selectedItemIds,
+  })
 
   // Every issue shows in an alert, and stays on the page after it is closed
   const showError = (text) => {
@@ -115,6 +112,18 @@ const MegaProjectStructure = () => {
     setMessage('')
   }
 
+  // Enter in a field must not send an unfinished form (the Add Raw Material popup is not part of this form)
+  const handleKeyDown = (event) => {
+    if (event.key === 'Enter' && event.target.tagName === 'INPUT' && event.currentTarget.contains(event.target)) {
+      event.preventDefault()
+    }
+  }
+
+  // Scrolling the page over a focused number field must not change its value
+  const handleWheel = (event) => {
+    if (event.target.type === 'number') event.target.blur()
+  }
+
   const handleSubmit = async (event) => {
     event.preventDefault()
     setError('')
@@ -130,7 +139,7 @@ const MegaProjectStructure = () => {
         items: selectedItemIds.map((itemId) => toPayloadItem(itemId, rows[itemId] || emptyRow())),
       }
       const response = await Api.post('/v2/mega-project/structure-item/create', payload)
-      setMessage(response.data?.message || 'Mega project structure added successfully')
+      setMessage(toText(response.data?.message) || 'Mega project structure added successfully')
       // Clear the form for the next entry
       setSelectedMegaProjectId('')
       setTableConfigName('')
@@ -146,6 +155,33 @@ const MegaProjectStructure = () => {
 
   useEffect(() => {
     let active = true
+    const draft = draftRef.current
+    const removed = [] // parts of the draft that no longer exist
+    // An empty list says nothing about what was deleted
+    const isGone = (list, id) => list.length > 0 && !list.some((option) => String(option.id) === String(id))
+
+    // A deleted option looks empty in its dropdown but would still be sent: take it out of the draft
+    const showItems = (list) => {
+      setItems(list)
+      const goneIds = draft.itemIds.filter((id) => isGone(list, id))
+      if (!goneIds.length) return
+      setSelectedItemIds((current) => current.filter((id) => !goneIds.includes(id)))
+      removed.push(`${goneIds.length} item(s)`)
+    }
+    const showMegaProjects = (list) => {
+      setMegaProjects(list)
+      if (!draft.projectId || !isGone(list, draft.projectId)) return
+      setSelectedMegaProjectId('')
+      removed.push('the mega project')
+    }
+    const showTableConfigs = (list) => {
+      setTableConfigs(list)
+      if (!draft.configName || !isGone(list, draft.configName)) return
+      setTableConfigName('')
+      setTableConfigQuantity('')
+      removed.push('the table configuration')
+    }
+
     // Loads one list; resolves to its error text, or '' when it loaded
     const load = (request, setList, setListError, setListLoading, label) =>
       request()
@@ -161,23 +197,26 @@ const MegaProjectStructure = () => {
         .finally(() => setListLoading(false))
 
     Promise.all([
-      load(fetchItemList, setItems, setError, setLoading, 'Items'),
-      load(fetchAllMegaProjects, setMegaProjects, setMegaProjectError, setLoadingMegaProjects, 'Mega projects'),
-      load(fetchTableConfigurations, setTableConfigs, setTableConfigError, setLoadingTableConfigs, 'Table configurations'),
+      load(fetchItemList, showItems, setError, setLoading, 'Items'),
+      load(fetchAllMegaProjects, showMegaProjects, setMegaProjectError, setLoadingMegaProjects, 'Mega projects'),
+      load(fetchTableConfigurations, showTableConfigs, setTableConfigError, setLoadingTableConfigs, 'Table configurations'),
     ]).then((texts) => {
       // One alert for all of them
       const failed = texts.filter(Boolean)
+      if (removed.length) {
+        failed.push(`Removed from your saved draft because it no longer exists: ${removed.join(', ')}. Please select again.`)
+      }
       if (active && failed.length) window.alert(failed.join('\n'))
     })
 
     return () => {
       active = false
     }
-  }, [])
+  }, [setSelectedItemIds, setSelectedMegaProjectId, setTableConfigName, setTableConfigQuantity])
 
   return (
     <div className="p-6 max-w-6xl mx-auto">
-      <form noValidate onSubmit={handleSubmit} className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <form noValidate onSubmit={handleSubmit} onKeyDown={handleKeyDown} onWheel={handleWheel} className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {hasDraft && (
           <div className="flex justify-end md:col-span-2">
             <ClearDraftButton hasDraft={hasDraft} onClear={clearDraft} disabled={submitting} />

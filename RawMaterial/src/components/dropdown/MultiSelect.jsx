@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
 
 const MultiSelect = ({ 
@@ -13,6 +13,17 @@ const MultiSelect = ({
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState("");
+  const rootRef = useRef(null);
+
+  // Close when the user clicks outside the dropdown
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleClickOutside = (e) => {
+      if (!rootRef.current?.contains(e.target)) setIsOpen(false);
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [isOpen]);
 
   const toggleMenu = () => {
     setSearch("");
@@ -47,7 +58,7 @@ const MultiSelect = ({
     : (lists?.length <= 0 ? loadingText : placeholder);
 
   return (
-    <div className="relative">
+    <div className="relative" ref={rootRef}>
       <label className="block mb-1.5 text-sm font-medium text-ink-700">{label}</label>
       <div 
         className="w-full px-3 py-2 border border-ink-300 rounded-lg text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-400/40 focus:outline-none cursor-pointer bg-white flex justify-between items-center"

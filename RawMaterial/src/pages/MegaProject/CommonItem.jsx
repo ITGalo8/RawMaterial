@@ -4,10 +4,7 @@ import { useDraftState } from './useDraftState'
 import ClearDraftButton from './ClearDraftButton'
 import MultiSelect from '../../components/dropdown/MultiSelect'
 import SearchableSelect from '../../components/dropdown/SearchableSelect'
-import { fetchAllMegaProjects, MAX_ITEMS_PER_REQUEST } from './megaProjectApi'
-
-const errorText = (requestError, fallback) =>
-  requestError.response?.data?.message || requestError.message || fallback
+import { errorText, fetchAllMegaProjects, toText } from './megaProjectApi'
 
 const emptyRow = (item) => ({
   specification: '',
@@ -137,7 +134,7 @@ const CommonItem = () => {
     setSubmitting(true)
     try {
       const response = await Api.post('/v2/mega-project/common-item/create', payload)
-      setMessage(response.data?.message || 'Common items added successfully')
+      setMessage(toText(response.data?.message) || 'Common items added successfully')
       setSelectedMegaProjectId('')
       setSelectedItemIds([])
       setRows({})

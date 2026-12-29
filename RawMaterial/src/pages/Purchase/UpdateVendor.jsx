@@ -119,6 +119,8 @@ const UpdateVendor = () => {
       try {
         const response = await Api.get("/purchase/vendors");
         setCompanies(response?.data?.data || []);
+      } catch (err) {
+        alert(err.response?.data?.message || "Vendors could not be loaded. Please reload the page.");
       } finally {
         setLoading(false);
       }
@@ -146,6 +148,11 @@ const UpdateVendor = () => {
     try {
       const response = await Api.get(`/purchase/vendors/${companyId}`);
       setCompanyDetails(response?.data?.data);
+    } catch (err) {
+      // Do not leave the previous vendor's details on screen: saving would write them to this vendor
+      setSelectedCompany("");
+      setCompanyDetails(null);
+      alert(err.response?.data?.message || "Vendor details could not be loaded. Please select it again.");
     } finally {
       setDetailsLoading(false);
     }

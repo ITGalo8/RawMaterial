@@ -86,10 +86,10 @@ const AddContainer = () => {
 
   const trimmed = name.trim();
   const term = trimmed.toLowerCase();
-  const duplicate = !!term && containers.some((c) => c.name.trim().toLowerCase() === term);
+  const duplicate = !!term && containers.some((c) => String(c.name ?? "").trim().toLowerCase() === term);
   // While typing, the list narrows to similar names so duplicates are easy to spot
   const visibleContainers = term
-    ? containers.filter((c) => c.name.toLowerCase().includes(term))
+    ? containers.filter((c) => String(c.name ?? "").toLowerCase().includes(term))
     : containers;
 
   const handleSubmit = async (e) => {
@@ -262,7 +262,7 @@ const AddContainer = () => {
             ) : (
               <div className="flex max-h-72 flex-wrap gap-2 overflow-y-auto">
                 {visibleContainers.map((c) => {
-                  const exact = c.name.trim().toLowerCase() === term;
+                  const exact = String(c.name ?? "").trim().toLowerCase() === term;
                   return (
                     <span
                       key={c.id}

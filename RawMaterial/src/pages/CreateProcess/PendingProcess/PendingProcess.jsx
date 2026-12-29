@@ -663,7 +663,7 @@ const PendingProcess = () => {
                   {/* Status Badge */}
                   <div className="flex justify-between items-center">
                     <span className={`px-3 py-1.5 rounded-lg text-xs font-medium ${getStatusColor(item.status)}`}>
-                      {item.status.replace('_', ' ')}
+                      {item.status?.replace('_', ' ')}
                     </span>
                     <span className="text-xs text-ink-500 font-medium">
                       Stage: {item.processStage}

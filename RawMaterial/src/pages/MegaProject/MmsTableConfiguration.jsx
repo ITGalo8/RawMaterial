@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { HiSearch, HiViewGrid, HiRefresh } from 'react-icons/hi'
 import Api from '../../auth/Api'
-import { fetchTableConfigurationList } from './megaProjectApi'
+import { errorText, fetchTableConfigurationList, toText } from './megaProjectApi'
 
 const formatDate = (value) => {
   if (!value) return ''
@@ -26,11 +26,7 @@ const MmsTableConfiguration = () => {
     try {
       setConfigs(await fetchTableConfigurationList())
     } catch (requestError) {
-      setListError(
-        requestError.response?.data?.message ||
-          requestError.message ||
-          'Failed to load table configurations'
-      )
+      setListError(errorText(requestError, 'Failed to load table configurations'))
     } finally {
       setListLoading(false)
     }
@@ -62,15 +58,11 @@ const MmsTableConfiguration = () => {
         { name: trimmedName }
       )
 
-      setMessage(response.data?.message || 'Table configuration created successfully')
+      setMessage(toText(response.data?.message) || 'Table configuration created successfully')
       setName('')
       loadConfigs() // show the new one in the list
     } catch (requestError) {
-      setError(
-        requestError.response?.data?.message ||
-          requestError.message ||
-          'Failed to create table configuration'
-      )
+      setError(errorText(requestError, 'Failed to create table configuration'))
       console.error('Error creating table configuration:', requestError)
     } finally {
       setLoading(false)

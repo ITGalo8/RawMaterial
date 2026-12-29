@@ -29,7 +29,7 @@ const UserStock = () => {
   useEffect(() => {
     const s = search.toLowerCase();
     const result = data.filter((item) =>
-      item.rawMaterialName.toLowerCase().includes(s)
+      (item.rawMaterialName || "").toLowerCase().includes(s)
     );
     setFiltered(result);
   }, [search, data]);

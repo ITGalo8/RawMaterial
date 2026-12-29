@@ -71,7 +71,7 @@ const RequestItemHistory = () => {
     const result = data.filter((item) => {
       const names =
         item.rawMaterialRequested
-          ?.map((m) => m.rawMaterialName.toLowerCase())
+          ?.map((m) => (m.rawMaterialName || "").toLowerCase())
           .join(" ") || "";
 
       const date = formatDate(item.requestedAt).toLowerCase();
@@ -112,7 +112,7 @@ const RequestItemHistory = () => {
             >
               {/* Materials */}
               <div className="space-y-2 mb-3">
-                {item.rawMaterialRequested.map((mat, i) => (
+                {item.rawMaterialRequested?.map((mat, i) => (
                   <div
                     key={i}
                     className="flex justify-between text-sm border-b pb-1"

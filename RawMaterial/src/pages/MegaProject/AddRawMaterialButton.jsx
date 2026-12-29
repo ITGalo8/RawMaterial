@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Plus, X } from 'lucide-react'
 import AddRawMaterial from '../Purchase/AddRawMaterial'
-import { fetchItemList } from './megaProjectApi'
+import { errorText, fetchItemList } from './megaProjectApi'
 
 const normalize = (name) => String(name ?? '').trim().toLowerCase()
 
@@ -27,11 +27,7 @@ const AddRawMaterialButton = ({ onAdded, onError, disabled = false }) => {
         itemList.find((item) => createdName && normalize(item.name) === createdName)
       onAdded(itemList, newItem)
     } catch (requestError) {
-      onError(
-        requestError.response?.data?.message ||
-          requestError.message ||
-          'Raw material was added, but the item list could not be refreshed'
-      )
+      onError(errorText(requestError, 'Raw material was added, but the item list could not be refreshed'))
     }
   }
 

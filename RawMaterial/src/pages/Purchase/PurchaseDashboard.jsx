@@ -59,10 +59,14 @@ const PurchaseDashboard = () => {
         Api.get("/common/payments/dashboard")
       ]);
 
-      setDashboardData(purchaseRes?.data?.data);
+      // Keep the zero values for anything the API leaves out
+      setDashboardData((prev) => ({
+        poStats: purchaseRes?.data?.data?.poStats || prev.poStats,
+        spendStats: purchaseRes?.data?.data?.spendStats || prev.spendStats,
+      }));
 
       if (paymentsRes?.data?.success) {
-        setPaymentsData(paymentsRes.data.data);
+        setPaymentsData((prev) => ({ ...prev, ...paymentsRes.data.data }));
       } else if (paymentsRes?.success) {
         setPaymentsData(paymentsRes.data);
       } else {
@@ -86,8 +90,8 @@ const PurchaseDashboard = () => {
       const response = await Api.get("/common/payments/advance/unsettled");
       
       if (response.data?.success) {
-        setUnsettledPayments(response.data.data);
-        setFilteredUnsettledPayments(response.data.data);
+        setUnsettledPayments(response.data.data || []);
+        setFilteredUnsettledPayments(response.data.data || []);
       }
     } catch (err) {
       console.error("Error fetching unsettled payments:", err);

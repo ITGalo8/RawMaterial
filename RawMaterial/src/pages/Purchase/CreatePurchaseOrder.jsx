@@ -380,9 +380,9 @@ const CreatePurchaseOrder = () => {
         if (!foundItem && item.itemName) {
           foundItem = itemList.find(
             (i) =>
-              i.name.toLowerCase().includes(item.itemName.toLowerCase()) ||
+              i.name?.toLowerCase().includes(item.itemName.toLowerCase()) ||
               (item.itemName &&
-                i.name.toLowerCase() === item.itemName.toLowerCase()),
+                i.name?.toLowerCase() === item.itemName.toLowerCase()),
           );
         }
 
@@ -930,7 +930,7 @@ const CreatePurchaseOrder = () => {
 
     return itemList.filter(
       (item) =>
-        item.name.toLowerCase().includes(query.toLowerCase()) ||
+        item.name?.toLowerCase().includes(query.toLowerCase()) ||
         getItemOptionDescription(item).toLowerCase().includes(query.toLowerCase()) ||
         (item.hsnCode &&
           String(item.hsnCode).toLowerCase().includes(query.toLowerCase())) ||
@@ -1129,7 +1129,7 @@ const CreatePurchaseOrder = () => {
 
       if (!newItem && createdItem?.name) {
         newItem = freshList.find(
-          (i) => i.name.toLowerCase() === createdItem.name.toLowerCase()
+          (i) => i.name?.toLowerCase() === createdItem.name.toLowerCase()
         );
       }
 

@@ -944,7 +944,7 @@ const AdminDashboard = () => {
                             ? 'bg-brand-100 text-ink-950'
                             : 'bg-green-100 text-green-800'
                         }`}>
-                          {request.billpaymentType.replace('_', ' ')}
+                          {request.billpaymentType?.replace('_', ' ')}
                         </span>
                       </div>
                       <div>
@@ -1118,7 +1118,7 @@ const AdminDashboard = () => {
                           ? 'bg-brand-100 text-ink-950'
                           : 'bg-green-100 text-green-800'
                       }`}>
-                        {request.billpaymentType.replace('_', ' ')}
+                        {request.billpaymentType?.replace('_', ' ')}
                       </span>
                     </td>
                    
