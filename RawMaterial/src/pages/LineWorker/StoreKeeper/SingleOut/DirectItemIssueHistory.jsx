@@ -562,6 +562,7 @@ const DirectItemIssueHistory = () => {
             transaction.issuedToName?.toLowerCase().includes(term) ||
             transaction.issuedByName?.toLowerCase().includes(term) ||
             transaction.remarks?.toLowerCase().includes(term) ||
+            transaction.item_use_area?.toLowerCase().includes(term) ||
             (transaction.rawMaterialIssued || []).some((item) =>
               item.rawMaterialName?.toLowerCase().includes(term)
             );
@@ -671,7 +672,7 @@ const DirectItemIssueHistory = () => {
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
                 <input
                   type="text"
-                  placeholder="Item, person or remarks…"
+                  placeholder="Item, person, use area or remarks…"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   className="input pl-9"
@@ -827,6 +828,7 @@ const DirectItemIssueHistory = () => {
                       <th>Issued to</th>
                       <th>Issued by</th>
                       <th>Items issued</th>
+                      <th>Item use area</th>
                       <th>Remarks</th>
                       <th>Proof</th>
                     </tr>
@@ -855,6 +857,9 @@ const DirectItemIssueHistory = () => {
                             expanded={expandedRows.has(transaction.id)}
                             onToggle={() => toggleRow(transaction.id)}
                           />
+                        </td>
+                        <td className="min-w-[120px] max-w-[200px] break-words font-medium text-ink-800">
+                          {transaction.item_use_area || <span className="font-normal text-ink-400">—</span>}
                         </td>
                         <td className="min-w-[160px] max-w-[260px] break-words text-ink-700">
                           {transaction.remarks || <span className="text-ink-400">—</span>}
@@ -895,6 +900,12 @@ const DirectItemIssueHistory = () => {
                         onToggle={() => toggleRow(transaction.id)}
                       />
                     </div>
+
+                    {transaction.item_use_area && (
+                      <p className="mt-3 text-xs text-ink-600">
+                        Item use area: <span className="font-semibold text-ink-900">{transaction.item_use_area}</span>
+                      </p>
+                    )}
 
                     {transaction.remarks && (
                       <p className="mt-3 rounded-lg bg-ink-50 px-3 py-2 text-xs text-ink-700">{transaction.remarks}</p>

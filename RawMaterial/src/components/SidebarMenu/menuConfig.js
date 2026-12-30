@@ -30,6 +30,7 @@ import {
   MdGroups,
   MdConstruction,
   MdLocalGasStation,
+  MdPlace,
 } from "react-icons/md";
 
 // Static role arrays
@@ -60,6 +61,7 @@ export const flatMenuItems = [
   { path: "service-process-request", label: "Service Process Request", icon: MdBuildCircle, roles: ["SFG Work", "Disassemble"] },
   { path: "store-keeper", label: "Approval Request", icon: MdFactCheck, roles: ["Store"] },
   { path: "single-out", label: "Raw Material Out", icon: MdOutbox, roles: ["Store"] },
+  { path: "item-use-area", label: "Item Use Area", icon: MdPlace, roles: ["Admin", "Purchase", "Store", "Production"] },
   { path: "return-material", label: "Return Material to Store", icon: MdAssignmentReturn, roles: ["Store"] },
   { path: "po-stock-receiving", label: "PO Stock Receiving", icon: MdMoveToInbox, roles: ["Store"] },
   { path: "received-items", label: "Daily Received Item", icon: MdFactCheck, roles: ["Store"] },

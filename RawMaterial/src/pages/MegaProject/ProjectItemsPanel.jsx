@@ -45,6 +45,8 @@ const MOUNTING_COLUMNS = [
   ['table_config_name', 'Table Config'],
 ]
 
+
+
 const COMMON_COLUMNS = [
   ['item', 'Item', { render: (r, ctx) => ctx.itemName(r.item_id || r.item_Id), wide: true }],
   ['specification', 'Specification', { wide: true }],

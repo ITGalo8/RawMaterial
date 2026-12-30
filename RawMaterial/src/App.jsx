@@ -51,6 +51,7 @@ const ReceivedPurchaseStock = lazy(() => import("./pages/LineWorker/StoreKeeper/
 const AddContainer = lazy(() => import("./pages/LineWorker/StoreKeeper/AddContainer/AddContainer"));
 const ItemWiseContainer = lazy(() => import("./pages/LineWorker/StoreKeeper/ItemWiseContainer/ItemWiseContainer"));
 const DirectItemIssueHistory = lazy(() => import("./pages/LineWorker/StoreKeeper/SingleOut/DirectItemIssueHistory"));
+const ItemUseAreas = lazy(() => import("./pages/LineWorker/StoreKeeper/SingleOut/ItemUseAreas"));
 const PaymentPending = lazy(() => import("./pages/Payment/PaymentPending"));
 const PaymentRequest = lazy(() => import("./pages/Payment/PaymentRequest"));
 const PoPaymentDetails = lazy(() => import("./pages/Payment/PoPaymentDetails"));
@@ -278,6 +279,15 @@ const AppRoutes = () => {
           element={
             <ProtectedRoute allowedRoles={["Store"]}>
               <ReceivedPurchaseStock />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="item-use-area"
+          element={
+            <ProtectedRoute allowedRoles={["Admin", "Purchase", "Store", "Production"]}>
+              <ItemUseAreas />
             </ProtectedRoute>
           }
         />

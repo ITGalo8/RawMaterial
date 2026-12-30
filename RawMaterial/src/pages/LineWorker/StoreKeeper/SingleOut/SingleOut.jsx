@@ -2,6 +2,7 @@ import React, { useEffect, useState, useRef } from "react";
 import Api from "../../../../auth/Api";
 import { ArchiveBoxIcon, ArrowUturnLeftIcon, LockClosedIcon } from "@heroicons/react/24/outline";
 import ContainerMultiSelect from "../../../../components/dropdown/ContainerMultiSelect";
+import ItemUseAreaField from "./ItemUseAreaField";
 import { compressVideo, MAX_VIDEO_BYTES } from "../../../../utils/compressVideo";
 import CameraCapture, { canUseLiveCamera } from "../../../../components/camera/CameraCapture";
 import { getUserWarehouseId, containerListUrl, apiErrorText } from "../../../../utils/warehouse";
@@ -47,6 +48,7 @@ const SingleOut = () => {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [otherName, setOtherName] = useState("");
   const [otherDepartment, setOtherDepartment] = useState("");
+  const [itemUseArea, setItemUseArea] = useState(""); // the use area's name (optional)
   
   // --- FILE UPLOAD STATE ---
   const [file, setFile] = useState(null);
@@ -516,6 +518,7 @@ const SingleOut = () => {
           })),
         })),
         remarks: remarks || undefined,
+        item_use_area: itemUseArea || undefined,
       };
 
       if (selectedWorker === OTHERS_ID && othersWorker) {
@@ -559,6 +562,7 @@ const SingleOut = () => {
     setSelectedWorker("");
     setOtherName("");
     setOtherDepartment("");
+    setItemUseArea("");
     
     // Reset File
     setFile(null);
@@ -1022,6 +1026,8 @@ const SingleOut = () => {
               </div>
             )}
           </div>
+
+          <ItemUseAreaField value={itemUseArea} onChange={setItemUseArea} disabled={submitting} />
 
           <CameraCapture
             open={!!cameraMode}
